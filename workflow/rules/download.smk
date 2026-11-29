@@ -45,12 +45,11 @@ rule fasterq_dump_pe:
         """
         (
         mkdir -p results/scratch && tmp=$(mktemp -d -p results/scratch)
-        fasterq-dump {wildcards.run} \
+        fasterq-dump "{input}" \
             --split-3 \
             --threads {threads} \
             --temp "$tmp" \
-            --outdir "$tmp" \
-            "{input}/{wildcards.run}.sra"
+            --outdir "$tmp"
         pigz -p {threads} -c "$tmp/{wildcards.run}_1.fastq" > {output.r1}
         pigz -p {threads} -c "$tmp/{wildcards.run}_2.fastq" > {output.r2}
         rm -rf "$tmp"
@@ -76,12 +75,11 @@ rule fasterq_dump_se:
         """
         (
         mkdir -p results/scratch && tmp=$(mktemp -d -p results/scratch)
-        fasterq-dump {wildcards.run} \
+        fasterq-dump "{input}" \
             --split-3 \
             --threads {threads} \
             --temp "$tmp" \
-            --outdir "$tmp" \
-            "{input}/{wildcards.run}.sra"
+            --outdir "$tmp"
         pigz -p {threads} -c "$tmp/{wildcards.run}.fastq" > {output}
         rm -rf "$tmp"
         ) > {log} 2>&1

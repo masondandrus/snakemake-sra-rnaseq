@@ -49,6 +49,14 @@ The catch worth knowing: sample attributes are submitter-defined key/value pairs
 python workflow/scripts/fetch_sra_metadata.py --study SRP123456 --audit
 ```
 
+## Sample sheets from GEO, without an account
+
+`workflow/scripts/geo_sample_sheet.py` builds a sample sheet from two public
+files, a GEO series matrix and an SRA run table. Every `key: value` sample
+characteristic becomes a column, and the script assigns no label itself. It
+needs no Google Cloud project and no API key. `docs/studies/GSE228031.md` shows
+the command for a 305-sample study.
+
 ## LLM-assisted sample sheet curation (optional)
 
 `workflow/scripts/curate_samples.py` uses the Claude API to propose `condition`

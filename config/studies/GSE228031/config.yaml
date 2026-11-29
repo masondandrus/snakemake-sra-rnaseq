@@ -1,0 +1,47 @@
+# GSE228031: Browne et al. 2023, heroin self-administration in male mice.
+# Basolateral amygdala and nucleus accumbens, 101 paired-end libraries.
+#
+# This file is complete for download, trimming and quantification
+# (`snakemake quant_all`). The two regions come from the same 51 mice, so one
+# DESeq2 model over all 101 samples would treat dependent samples as
+# independent. Do not run the differential expression stage from this file
+# until it defines one analysis per region.
+
+samples: "config/samples.tsv"
+
+sra:
+  max_size: "50g"
+
+reference:
+  transcriptome_url: "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M39/gencode.vM39.transcripts.fa.gz"
+  genome_url: "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M39/GRCm39.primary_assembly.genome.fa.gz"
+
+fastp:
+  extra: "--qualified_quality_phred 20 --length_required 30"
+
+salmon:
+  kmer: 31
+  libtype: "A"
+  extra: "--validateMappings --seqBias --gcBias"
+
+deseq2:
+  design: "~ group"
+  min_count: 10
+  min_samples: 7
+  alpha: 0.05
+  lfc_shrink: "apeglm"
+  pca_group: "group"
+
+enrichment:
+  species: "Mus musculus"
+  min_size: 15
+  max_size: 500
+
+contrasts:
+  H24_vs_S24: ["group", "H24", "S24"]
+  SH_vs_SS: ["group", "SH", "SS"]
+  HS_vs_SS: ["group", "HS", "SS"]
+  HH_vs_SS: ["group", "HH", "SS"]
+
+annotation:
+  enabled: false

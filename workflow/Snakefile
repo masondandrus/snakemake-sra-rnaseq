@@ -32,6 +32,13 @@ rule all:
         ),
 
 
+rule quant_all:
+    """Download, trim and quantify every run, and stop there."""
+    input:
+        expand("results/salmon/{run}/quant.sf", run=RUNS),
+        "results/qc/multiqc_report.html",
+
+
 rule quant_only:
     """Stop after quantification — useful when you only want the count matrix."""
     input:
