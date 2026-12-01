@@ -260,6 +260,8 @@ resources/
 | `contrasts` | `[factor, numerator, denominator]` per contrast; the key becomes the output filename. |
 | `analyses` | Optional. Named subsets of the sample sheet, each with its own design and contrasts. Settings an entry leaves out come from `deseq2` and `contrasts`. |
 | `subject_column` | Optional. Column that identifies the animal or donor; guards against a model over repeated subjects. |
+| `marker_panels` | Optional. Gene-symbol lists that mark a tissue or cell type. Each analysis scores its samples on each panel; a design may name a panel. |
+| `deseq2.contrast_detection` | Fraction of the smaller group's size that must reach `min_count`, counted over both groups of a contrast, for a gene to enter that contrast's test. Default 0.75. |
 
 Non-human studies need the transcriptome and genome URLs changed. `tx2gene.py` parses GENCODE-style pipe-delimited FASTA headers; an Ensembl FASTA needs a GTF-derived map instead.
 

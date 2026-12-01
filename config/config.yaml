@@ -27,6 +27,10 @@ deseq2:
   alpha: 0.05
   lfc_shrink: "apeglm"
   pca_group: "condition"
+  # A gene enters the test of a contrast only if at least this fraction of the
+  # smaller group's size, counted over the samples of both groups, reaches
+  # min_count. 0 turns the rule off. See docs/analyses.md.
+  contrast_detection: 0.75
 
 enrichment:
   # msigdbr species name, e.g. "Mus musculus" or "Homo sapiens"
@@ -63,6 +67,13 @@ contrasts:
 # design has no term for that column.
 #
 # subject_column: "mouse_id"
+#
+# Marker panels (optional). Each panel is a list of gene symbols that mark a
+# tissue or cell type. Every analysis scores its samples on every panel; the
+# component screen tests the scores, and a design may name a panel.
+#
+# marker_panels:
+#   choroid_plexus: ["Ttr", "Folr1", "Prlr", "Kl", "Clic6", "Kcnj13"]
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------

@@ -48,3 +48,36 @@ test_that("tested genes sort first and a gene without a symbol gets an empty one
   expect_equal(out$gene_id[1], "g1")
   expect_equal(out$gene_symbol[out$gene_id == "g4"], "")
 })
+
+test_that("the detection rule counts samples of the two groups only", {
+  group <- rep(c("a", "b", "c"), times = c(8, 8, 8))
+  counts <- rbind(
+    scattered = c(50, 60, 0, 0, 0, 0, 0, 0, rep(0, 8), rep(40, 8)),
+    half_of_b = c(rep(0, 8), 30, 30, 30, 30, 0, 0, 0, 0, rep(0, 8)),
+    all_of_a = c(rep(25, 8), rep(0, 8), rep(0, 8)),
+    low = c(rep(9, 8), rep(9, 8), rep(9, 8))
+  )
+  d <- contrast_detection(counts, group, c("g", "a", "b"), min_count = 10, fraction = 0.75)
+  expect_equal(d$n_required, rep(6, 4))
+  expect_equal(d$n_detected_numerator, c(2, 0, 8, 0))
+  expect_equal(d$n_detected_denominator, c(0, 4, 0, 0))
+  expect_equal(d$keep, c(FALSE, FALSE, TRUE, FALSE))
+  expect_true(all(contrast_detection(counts, group, c("g", "a", "b"), 10, 0)$keep))
+})
+
+test_that("a gene left out by the detection rule keeps its row and its reason", {
+  x <- make()
+  dropped <- data.frame(baseMean = 20, log2FoldChange = -23, lfcSE = 4, stat = -5.3,
+                        pvalue = 1e-7, padj = 1e-4, row.names = "g5")
+  detection <- data.frame(n_detected_numerator = c(8, 8, 8, 0, 0), n_detected_denominator = c(8, 8, 8, 0, 4),
+                          row.names = c("g1", "g2", "g3", "g4", "g5"))
+  out <- assemble_results(x$wald, x$final, x$sym, dropped = dropped, detection = detection)
+  expect_equal(nrow(out), 5)
+  row <- out[out$gene_id == "g5", ]
+  expect_equal(row$padj_status, "low_detection")
+  expect_true(is.na(row$padj) && is.na(row$log2FoldChange))
+  expect_equal(row$pvalue, 1e-7)
+  expect_equal(row$log2FoldChange_unshrunk, -23)
+  expect_equal(row$n_detected_denominator, 4)
+  expect_equal(out$padj_status[out$gene_id == "g1"], "tested")
+})

@@ -1,5 +1,6 @@
 """Sample-sheet parsing, wildcard constraints, and input helper functions."""
 
+import json
 import os
 import re
 import shlex

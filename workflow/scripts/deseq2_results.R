@@ -19,9 +19,22 @@ sym <- t2g[!duplicated(t2g$gene_id), c("gene_id", "gene_symbol")]
 contrast <- unlist(snakemake@params[["contrast"]])
 alpha <- as.numeric(snakemake@params[["alpha"]])
 shrink <- snakemake@params[["shrink"]]
+min_count <- as.integer(snakemake@params[["min_count"]])
+fraction <- as.numeric(snakemake@params[["detection"]])
 
 stopifnot(length(contrast) == 3)
 cat("contrast:", paste(contrast, collapse = " / "), "\n")
+
+detection <- contrast_detection(counts(dds), dds[[contrast[1]]], contrast, min_count, fraction)
+cat("detection rule: at least", detection$n_required[1], "samples of the two groups with",
+    min_count, "or more counts; genes left out:", sum(!detection$keep), "\n")
+dropped <- if (any(!detection$keep)) {
+  results(dds[!detection$keep, ], contrast = contrast, independentFiltering = FALSE)
+} else {
+  NULL
+}
+n_all <- nrow(dds)
+dds <- dds[detection$keep, ]
 
 wald <- results(dds, contrast = contrast, alpha = alpha)
 final <- wald
@@ -46,8 +59,8 @@ if (shrink != "none") {
 }
 cat("shrinkage:", shrink, "\n")
 
-df <- assemble_results(wald, final, sym)
-stopifnot(nrow(df) == nrow(dds))
+df <- assemble_results(wald, final, sym, dropped = dropped, detection = detection)
+stopifnot(nrow(df) == n_all)
 write.table(df, snakemake@output[["tsv"]], sep = "\t", quote = FALSE, row.names = FALSE)
 
 cat("genes in the model:", nrow(df), "\n")

@@ -73,6 +73,18 @@ def test_reserved_and_malformed_names_are_refused():
             resolve_analyses(dict(BASE, analyses={name: {}}), sheet())
 
 
+def test_a_marker_panel_may_appear_in_the_design_and_must_not_shadow_a_column():
+    config = dict(BASE, marker_panels={"choroid": ["Ttr", "Folr1"]},
+                  analyses={"a": {"design": "~ choroid + group"}})
+    resolved = resolve_analyses(config, sheet())["a"]
+    assert resolved["design"] == "~ choroid + group"
+    assert resolved["contrast_detection"] == 0.75
+    with pytest.raises(ValueError, match="collide"):
+        resolve_analyses(dict(BASE, marker_panels={"region": ["Ttr", "Folr1"]}), sheet())
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        resolve_analyses(dict(BASE, analyses={"a": {"contrast_detection": 3}}), sheet())
+
+
 def test_a_library_metric_may_appear_in_the_design():
     config = dict(BASE, analyses={"a": {"design": "~ insert_size_peak + group"}})
     assert resolve_analyses(config, sheet())["a"]["design"] == "~ insert_size_peak + group"

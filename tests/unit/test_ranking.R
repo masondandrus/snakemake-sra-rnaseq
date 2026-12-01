@@ -43,3 +43,12 @@ test_that("the counts add up and the order is decreasing", {
                         e["duplicate_symbol"] + e["ranked"]))
   expect_false(is.unsorted(rev(r$ranks$stat)))
 })
+
+test_that("a gene left out by the detection rule is left out of the ranking", {
+  res <- data.frame(gene_id = c("g1", "g2", "g3"), gene_symbol = c("A", "B", "C"),
+                    stat = c(3, -40, 1), pvalue = c(0.01, 1e-20, 0.3),
+                    padj_status = c("tested", "low_detection", "tested"))
+  out <- rank_genes(res)
+  expect_equal(out$ranks$gene_symbol, c("A", "C"))
+  expect_equal(unname(out$excluded["low_detection"]), 1)
+})

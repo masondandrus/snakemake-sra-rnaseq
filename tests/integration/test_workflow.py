@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-RULES = ["library_metrics", "tximport", "deseq2_init", "deseq2_results", "wgcna",
+RULES = ["library_metrics", "marker_scores", "tximport", "deseq2_init", "deseq2_results", "wgcna",
          "axis_deseq2", "axis_wgcna", "axis_file", "convergence"]
 
 
@@ -145,7 +145,7 @@ def test_a_known_overlap_is_detected_and_a_chance_overlap_is_not(large):
     assert known["padj"] < 1e-6
 
     tenth = overlap.loc["TENTH"]
-    assert tenth["n_universe"] == modeled_genes(large)
+    assert tenth["n_universe"] == results(large)["padj"].notna().sum()
     assert 0.3 < tenth["odds_ratio"] < 3
     assert tenth["p_greater"] > 0.01
 
@@ -237,3 +237,24 @@ def test_library_metrics_cover_every_library(by_sex):
     assert metrics["mapping_rate"].between(0.79, 0.81).all()
     assert metrics["decoy_fraction"].between(0.049, 0.051).all()
     assert (metrics["rrna_fraction"] > 0).all()
+
+
+def test_a_sporadic_gene_is_left_out_of_the_test(large):
+    row = results(large).set_index("gene_id").loc["ENSMUSG00000000310"]
+    assert row["padj_status"] == "low_detection"
+    assert pd.isna(row["padj"]) and not pd.isna(row["pvalue"])
+    assert row["n_detected_numerator"] == 3 and row["n_detected_denominator"] == 0
+    kept = results(large)
+    assert (kept.loc[kept["padj_status"] == "tested", ["n_detected_numerator", "n_detected_denominator"]].sum(axis=1) >= 6).all()
+
+
+def test_a_marker_panel_is_scored_and_usable_in_a_design(by_sex):
+    scores = pd.read_csv(by_sex / "results/males/counts/marker_scores.tsv", sep="\t")
+    assert list(scores.columns) == ["sample", "module_b"] and len(scores) == 7
+    log = (by_sex / "logs/males/deseq2/treated_vs_control.log").read_text()
+    assert "detection rule" in log
+    table = results(by_sex, analysis="males")
+    b = block(table.loc[table["padj"] < 0.05, "gene_id"])
+    assert ((b >= 240) & (b <= 270)).sum() >= 10
+    screen = pd.read_csv(by_sex / "results/everyone/deseq2/pc_associations.tsv", sep="\t")
+    assert "module_b" in set(screen["covariate"])

@@ -4,6 +4,7 @@
 Genes 0-79 form a module driven by treatment, 80-159 a module unrelated to any
 factor, 160-239 a module driven by sex. Genes 240-269 change with treatment
 one by one. Gene 270 has an effect large enough to give a p-value of zero.
+Gene 310 has counts in three treated samples and zero everywhere else.
 Genes 271 onward are background; the last 60 have low counts. The fixture
 also writes the fastp and salmon files that the library metrics table reads.
 
@@ -52,6 +53,8 @@ def simulate(n_per_group: int, seed: int):
     counts = rng.negative_binomial(1.0 / disp[:, None], 1.0 / (1.0 + mu * disp[:, None]))
     if n_per_group < 7:
         counts[300, 0] = counts[300].max() * 400 + 5000
+    counts[310] = 0
+    counts[310, np.flatnonzero(treated)[:3]] = [60, 85, 70]
     return counts, treated, sex
 
 
@@ -174,10 +177,12 @@ def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict
     config["deseq2"]["design"] = extra_config.get("design", "~ condition")
     if extra_config.get("sex_contrast"):
         config["contrasts"]["F_vs_M"] = ["sex", "F", "M"]
+    config["marker_panels"] = {"module_b": [f"Gene{g}" for g in range(80, 90)]}
     if extra_config.get("analyses_by_sex"):
         config["analyses"] = {
             "females": {"subset": {"sex": "F"}, "min_samples": 2},
-            "males": {"subset": {"sex": ["M"]}, "min_samples": 2, "exclude": ["ctl_00"]},
+            "males": {"subset": {"sex": ["M"]}, "min_samples": 2, "exclude": ["ctl_00"],
+                      "design": "~ module_b + condition"},
             "everyone": {"contrasts": {}, "design": "~ 1", "pca_group": "sex"},
         }
     with open(workdir / "config" / "config.yaml", "w") as fh:

@@ -20,6 +20,9 @@ coldata <- sheet[match(colnames(txi$counts), sheet$sample), , drop = FALSE]
 stopifnot(!anyNA(coldata$sample))
 metric_columns <- setdiff(names(metrics)[vapply(metrics, is.numeric, logical(1))], names(coldata))
 coldata <- cbind(coldata, metrics[match(coldata$run, metrics$run), metric_columns, drop = FALSE])
+markers <- read.delim(snakemake@input[["markers"]], stringsAsFactors = FALSE)
+panel_columns <- setdiff(names(markers), c("sample", names(coldata)))
+coldata <- cbind(coldata, markers[match(coldata$sample, markers$sample), panel_columns, drop = FALSE])
 rownames(coldata) <- coldata$sample
 
 categorical <- unique(c(unlist(snakemake@params[["factors"]]), snakemake@params[["subject"]]))

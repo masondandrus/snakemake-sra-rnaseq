@@ -154,3 +154,23 @@ rule tximport:
         mem_mb=8000,
     script:
         "../scripts/tximport.R"
+
+
+rule marker_scores:
+    """One score per sample and marker panel: the mean over the panel's genes
+    of log2(TPM + 1), standardized within the analysis."""
+    input:
+        tpm="results/{analysis}/counts/gene_tpm.tsv",
+        tx2gene="resources/reference/tx2gene.tsv",
+    output:
+        "results/{analysis}/counts/marker_scores.tsv",
+    log:
+        "logs/{analysis}/marker_scores.log",
+    params:
+        script=workflow.source_path("../scripts/marker_scores.py"),
+        panels=lambda w: json.dumps(config.get("marker_panels") or {}),
+    conda:
+        "../envs/annotate.yaml"
+    shell:
+        "python {params.script:q} --tpm {input.tpm} --tx2gene {input.tx2gene} "
+        "--panels {params.panels:q} --out {output} > {log} 2>&1"

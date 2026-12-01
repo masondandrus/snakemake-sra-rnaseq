@@ -7,7 +7,9 @@ Download, trimming and quantification run once and every analysis shares them.
 import re
 
 RESERVED_NAMES = {"salmon", "qc", "fastq", "trimmed", "scratch"}
-SETTINGS = ("design", "min_count", "min_samples", "alpha", "lfc_shrink", "pca_group")
+SETTINGS = ("design", "min_count", "min_samples", "alpha", "lfc_shrink", "pca_group",
+            "contrast_detection")
+DEFAULT_CONTRAST_DETECTION = 0.75
 METRIC_COLUMNS = (
     "read_pairs", "kept_fraction", "q30_rate", "duplication_rate", "insert_size_peak",
     "adapter_trimmed_fraction", "mapping_rate", "decoy_fraction", "filtered_fraction",
@@ -32,6 +34,13 @@ def resolve_analyses(config, samples):
     base = config.get("deseq2") or {}
     declared = config.get("analyses") or {"main": {}}
     subject = config.get("subject_column")
+    panels = set(config.get("marker_panels") or {})
+    clash = sorted(panels & (set(samples.columns) | set(METRIC_COLUMNS)))
+    if clash:
+        raise ValueError(f"marker panel names collide with sample-sheet columns or library metrics: {clash}")
+    invalid = sorted(p for p in panels if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", str(p)))
+    if invalid:
+        raise ValueError(f"marker panel names must be letters, digits and '_': {invalid}")
     if subject and subject not in samples.columns:
         raise ValueError(f"subject_column '{subject}' is not a column of the sample sheet")
 
@@ -71,12 +80,16 @@ def resolve_analyses(config, samples):
                 raise ValueError(f"analysis '{name}' has contrasts and no design")
             settings["design"] = "~ 1"
         terms = design_terms(settings["design"])
-        missing = sorted(terms - set(samples.columns) - set(METRIC_COLUMNS))
+        missing = sorted(terms - set(samples.columns) - set(METRIC_COLUMNS) - panels)
         if missing:
             raise ValueError(
                 f"analysis '{name}': design terms {missing} are neither sample-sheet columns "
-                "nor library metrics"
+                "nor library metrics nor marker panels"
             )
+        if settings["contrast_detection"] is None:
+            settings["contrast_detection"] = DEFAULT_CONTRAST_DETECTION
+        if not 0 <= float(settings["contrast_detection"]) <= 1:
+            raise ValueError(f"analysis '{name}': contrast_detection must lie between 0 and 1")
 
         for label, contrast in contrasts.items():
             if not isinstance(contrast, list) or len(contrast) != 3:

@@ -9,6 +9,7 @@ rule deseq2_init:
         txi="results/{analysis}/counts/txi.rds",
         samples=config["samples"],
         metrics="results/qc/library_metrics.tsv",
+        markers="results/{analysis}/counts/marker_scores.tsv",
     output:
         dds="results/{analysis}/deseq2/dds.rds",
         vst="results/{analysis}/deseq2/vst.rds",
@@ -47,6 +48,8 @@ rule deseq2_results:
         contrast=contrast_of,
         alpha=analysis_value("alpha"),
         shrink=analysis_value("lfc_shrink"),
+        min_count=analysis_value("min_count"),
+        detection=analysis_value("contrast_detection"),
     conda:
         "../envs/deseq2.yaml"
     threads: 1

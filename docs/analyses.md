@@ -101,3 +101,45 @@ scores.
 The screen leaves out constant columns and identifier-like text columns (more
 distinct values than half the samples). It tests one variable at a time, so
 two correlated variables both appear; it does not say which one acts.
+
+## Marker panels
+
+A dissection can take in tissue next to its target: choroid plexus beside the
+amygdala, cortex beside the nucleus accumbens. Bulk RNA-seq then measures how
+much of that tissue each sample holds, and a group with more of it shows
+"differential expression" of that tissue's genes.
+
+```yaml
+marker_panels:
+  choroid_plexus: ["Ttr", "Folr1", "Prlr", "Kl", "Clic6", "Kcnj13"]
+```
+
+For every analysis, `results/<analysis>/counts/marker_scores.tsv` holds one
+score per sample and panel: the mean over the panel's genes of log2(TPM + 1),
+standardized across the samples of the analysis. A panel needs two genes that
+vary. The component screen tests every score, and a design may name a panel
+(`design: "~ choroid_plexus + group"`).
+
+A score in the design removes what the panel explains, including any true
+effect of the treatment on those genes. Report the adjusted and the unadjusted
+analysis side by side; two entries of the `analyses` block with the same
+subset do that.
+
+## Detection rule per contrast
+
+The pre-filter keeps a gene that reaches `min_count` in `min_samples` samples
+of the analysis. In a study with six groups, a gene with counts in seven
+scattered samples passes. Within one contrast such a gene can have zero
+counts in every sample of one group and counts in two or three samples of the
+other. DESeq2's Wald test then reports a log2 fold change beyond 20 and a very
+small p-value (DESeq2 1.42.0; `tests/unit` and the study notes for GSE228031
+hold examples).
+
+So each contrast counts, over the samples of its two groups, how many reach
+`min_count`. A gene enters the test when that number is at least
+`contrast_detection` (default 0.75) times the size of the smaller group,
+rounded up. The count ignores which of the two groups a sample is in. A gene
+below the requirement keeps its row with `padj_status = low_detection`, its
+Wald statistic and p-value, and no adjusted p-value; the enrichment ranking
+leaves it out. Every row carries `n_detected_numerator` and
+`n_detected_denominator`.
