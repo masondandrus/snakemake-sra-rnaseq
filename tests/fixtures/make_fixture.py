@@ -6,6 +6,8 @@ factor, 160-239 a module driven by sex. Genes 240-269 change with treatment
 one by one. Gene 270 has an effect large enough to give a p-value of zero.
 Gene 310 has counts in three treated samples and zero everywhere else.
 Gene 311 has counts in every treated sample and zero in every control.
+Gene 312 has ordinary counts except in one treated male, where the count is
+many times higher (fixtures with seven or more samples per group).
 Genes 271 onward are background; the last 60 have low counts. The fixture
 also writes the fastp and salmon files that the library metrics table reads.
 
@@ -57,6 +59,8 @@ def simulate(n_per_group: int, seed: int):
     counts[310] = 0
     counts[310, np.flatnonzero(treated)[:3]] = [60, 85, 70]
     counts[311] = np.where(treated == 1, 40 + np.arange(n) % 7, 0)
+    if n_per_group >= 7:
+        counts[312, n_per_group] = counts[312].max() * 30 + 2000
     return counts, treated, sex
 
 
@@ -186,6 +190,7 @@ def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict
             "males": {"subset": {"sex": ["M"]}, "min_samples": 2, "exclude": ["ctl_00"],
                       "design": "~ module_b + condition"},
             "everyone": {"contrasts": {}, "design": "~ 1", "pca_group": "sex"},
+            "with_score": {"design": "~ module_b + condition"},
         }
     with open(workdir / "config" / "config.yaml", "w") as fh:
         yaml.safe_dump(config, fh, sort_keys=False)

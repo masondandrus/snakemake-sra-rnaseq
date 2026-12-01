@@ -188,7 +188,7 @@ def test_axis_states_and_counts_in_the_table(large, small):
 @pytest.fixture(scope="module")
 def by_sex(tmp_path_factory):
     workdir = tmp_path_factory.mktemp("analyses_by_sex")
-    targets = [f"results/{a}/deseq2/treated_vs_control.results.tsv" for a in ("females", "males")]
+    targets = [f"results/{a}/deseq2/treated_vs_control.results.tsv" for a in ("females", "males", "with_score")]
     targets += ["results/everyone/deseq2/pc_associations.tsv", "results/qc/library_metrics.tsv"]
     run(workdir, ["--analyses-by-sex"], [], targets)
     return workdir
@@ -247,6 +247,8 @@ def test_a_sporadic_gene_is_left_out_of_the_test(large):
     switch = results(large).set_index("gene_id").loc["ENSMUSG00000000311"]
     assert switch["padj_status"] == "zero_in_one_group" and pd.isna(switch["padj"])
     assert switch["n_detected_numerator"] == 8 and switch["n_detected_denominator"] == 0
+    assert 1e-4 < switch["detection_p"] < 2e-4
+    assert results(large).loc[lambda t: t["padj_status"] != "zero_in_one_group", "detection_p"].isna().all()
     kept = results(large)
     assert (kept.loc[kept["padj_status"] == "tested", ["n_detected_numerator", "n_detected_denominator"]].sum(axis=1) >= 6).all()
 
@@ -271,3 +273,20 @@ def test_shrunken_fold_changes_reach_the_table(by_sex):
     assert tested["log2FoldChange"].notna().all()
     assert (tested["log2FoldChange"].abs() <= tested["log2FoldChange_unshrunk"].abs() + 1e-6).mean() > 0.9
     assert table.loc[table["padj_status"] == "low_detection", "log2FoldChange"].isna().all()
+
+
+def test_a_gene_carried_by_one_library_is_flagged(by_sex, large):
+    table = results(by_sex, analysis="with_score").set_index("gene_id")
+    row = table.loc["ENSMUSG00000000312"]
+    assert row["padj_status"] == "tested" and row["pvalue"] < 0.05
+    assert row["cooks_outlier"] and row["max_cooks_sample"] == "trt_08"
+    assert row["top_sample_share"] > 0.8
+    others = table[(table["padj_status"] == "tested") & (table.index != "ENSMUSG00000000312")]
+    assert others["cooks_outlier"].mean() < 0.02
+    assert others["top_sample_share"].between(0, 1).all()
+    log = (by_sex / "logs/with_score/deseq2/treated_vs_control.log").read_text()
+    assert "Cook's distance above" in log
+    few = results(by_sex, analysis="males").set_index("gene_id").loc["ENSMUSG00000000312"]
+    assert few["top_sample_share"] > 0.8 and few["max_cooks_sample"] == "trt_08"
+    factors_only = results(large).set_index("gene_id").loc["ENSMUSG00000000312"]
+    assert factors_only["padj_status"] == "count_outlier" and factors_only["cooks_outlier"]

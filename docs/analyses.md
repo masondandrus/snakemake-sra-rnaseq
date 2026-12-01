@@ -145,10 +145,52 @@ leaves it out. Every row carries `n_detected_numerator` and
 `n_detected_denominator`.
 
 A gene can pass that count and still have zero counts in every sample of one
-group. Its fold change has no finite estimate, and its Wald p-value is far too
-small (a gene detected in 8 of 11 samples of one group and none of 7 in the
-other reached p = 1e-28 in GSE228031). Such a gene gets
-`padj_status = zero_in_one_group` and no adjusted p-value. The detection
-counts in its row show how consistent the on/off pattern is; a gene present in
-every sample of one group and absent from every sample of the other is worth a
-look on its own.
+group. Its fold change has no finite estimate, and its Wald p-value depends on
+the rest of the design. In GSE228031 one gene has counts of 69, 30, 21, 0, 0,
+30, 49 and 14 in the eight accumbens libraries of one group and zero in all
+eight of the other. With the design `~ group` DESeq2 1.42.0 reports
+p = 0.007 for it; with two continuous terms added, p = 7e-32. Such a gene
+gets `padj_status = zero_in_one_group` and no adjusted p-value.
+
+The row is still the place to find a real on/off gene, such as a Y-linked
+gene in a contrast of the sexes. It carries the two detection counts and
+`detection_p`, the two-sided Fisher exact p-value for those counts (0.007 for
+6 of 8 against 0 of 8; 0.00016 for 8 of 8 against 0 of 8). `detection_p` is
+not adjusted for the number of genes.
+
+Requiring detection in 75% of one group, and then testing the gene, was
+considered and rejected: the gene above meets that requirement. The study
+notes for GSE228031 hold the comparison of the two rules under shuffled group
+labels.
+
+## Results that rest on one library
+
+DESeq2 computes a Cook's distance for every gene in every sample. In a design
+that holds only factors, DESeq2 uses those distances itself: it replaces an
+outlier count when a group has seven or more samples, and it withholds the
+p-value otherwise (`padj_status = count_outlier`). In a design that holds a
+continuous term, such as a marker score, DESeq2 does neither, and one extreme
+library can produce a small adjusted p-value.
+
+Every row of a results table therefore carries four columns, computed over
+the samples of the contrast's two groups:
+
+| Column | Content |
+|---|---|
+| `max_cooks` | the largest Cook's distance among those samples |
+| `max_cooks_sample` | the sample that holds it |
+| `top_sample_share` | the largest share that one sample holds of the gene's normalized counts |
+| `cooks_outlier` | `TRUE` when `max_cooks` exceeds DESeq2's own threshold, the 99th percentile of F(p, m - p) for p model coefficients and m samples |
+
+Cook's distance loses sensitivity in a small analysis, because one extreme
+count raises the gene's dispersion estimate. In the test fixture, one library
+with more than 30 times the count of any other has a distance of 0.2 in an
+analysis of 7 samples and 77 in an analysis of 16. `top_sample_share` does
+not depend on the fit (0.93 and 0.83 in those two analyses); read both
+columns.
+
+The workflow does not remove a flagged gene. The contrast's log and the HTML
+report state how many genes at the chosen adjusted p-value carry the flag, and
+the log lists them. In GSE228031 the flag marks two of the 13 genes of the
+adjusted models, the same two that inspection of single libraries had found
+(`docs/studies/GSE228031.md`).
