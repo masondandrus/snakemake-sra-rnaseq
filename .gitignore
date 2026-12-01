@@ -1,4 +1,5 @@
-results/
+/results/
+/.test/results/
 resources/sra/
 resources/reference/
 logs/
