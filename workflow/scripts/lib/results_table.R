@@ -37,18 +37,20 @@ padj_status <- function(base_mean, pvalue, padj) {
 # detection: output of contrast_detection for every gene, or NULL
 assemble_results <- function(wald, final, sym, dropped = NULL, detection = NULL) {
   stopifnot(identical(rownames(wald), rownames(final)))
+  # A shrunken result has no stat column, so only the two columns that the
+  # table takes from `final` are read from it.
   columns <- c("baseMean", "log2FoldChange", "lfcSE", "stat", "pvalue", "padj")
+  shrunken <- c("log2FoldChange", "lfcSE")
   wald <- as.data.frame(wald)[, columns]
-  final <- as.data.frame(final)[, columns]
+  final <- as.data.frame(final)[, shrunken]
   dropped_ids <- character()
   if (!is.null(dropped) && nrow(dropped)) {
     dropped <- as.data.frame(dropped)[, columns]
     dropped$padj <- NA_real_
     dropped_ids <- rownames(dropped)
     wald <- rbind(wald, dropped)
-    dropped$log2FoldChange <- NA_real_
-    dropped$lfcSE <- NA_real_
-    final <- rbind(final, dropped)
+    final <- rbind(final, data.frame(log2FoldChange = rep(NA_real_, nrow(dropped)),
+                                     lfcSE = NA_real_, row.names = dropped_ids))
   }
   df <- data.frame(
     gene_id = rownames(wald),

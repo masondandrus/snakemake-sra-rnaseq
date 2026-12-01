@@ -258,3 +258,13 @@ def test_a_marker_panel_is_scored_and_usable_in_a_design(by_sex):
     assert ((b >= 240) & (b <= 270)).sum() >= 10
     screen = pd.read_csv(by_sex / "results/everyone/deseq2/pc_associations.tsv", sep="\t")
     assert "module_b" in set(screen["covariate"])
+
+
+def test_shrunken_fold_changes_reach_the_table(by_sex):
+    log = (by_sex / "logs/females/deseq2/treated_vs_control.log").read_text()
+    assert "shrinkage: normal" in log
+    table = results(by_sex, analysis="females")
+    tested = table[table["padj_status"] == "tested"]
+    assert tested["log2FoldChange"].notna().all()
+    assert (tested["log2FoldChange"].abs() <= tested["log2FoldChange_unshrunk"].abs() + 1e-6).mean() > 0.9
+    assert table.loc[table["padj_status"] == "low_detection", "log2FoldChange"].isna().all()

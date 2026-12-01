@@ -180,7 +180,7 @@ def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict
     config["marker_panels"] = {"module_b": [f"Gene{g}" for g in range(80, 90)]}
     if extra_config.get("analyses_by_sex"):
         config["analyses"] = {
-            "females": {"subset": {"sex": "F"}, "min_samples": 2},
+            "females": {"subset": {"sex": "F"}, "min_samples": 2, "lfc_shrink": "normal"},
             "males": {"subset": {"sex": ["M"]}, "min_samples": 2, "exclude": ["ctl_00"],
                       "design": "~ module_b + condition"},
             "everyone": {"contrasts": {}, "design": "~ 1", "pca_group": "sex"},

@@ -81,3 +81,16 @@ test_that("a gene left out by the detection rule keeps its row and its reason", 
   expect_equal(row$n_detected_denominator, 4)
   expect_equal(out$padj_status[out$gene_id == "g1"], "tested")
 })
+
+test_that("a shrunken result without a stat column is accepted", {
+  x <- make()
+  shrunken <- x$final[, c("baseMean", "log2FoldChange", "lfcSE", "pvalue", "padj")]
+  dropped <- data.frame(baseMean = 20, log2FoldChange = -23, lfcSE = 4, stat = -5.3,
+                        pvalue = 1e-7, padj = 1e-4, row.names = "g5")
+  out <- assemble_results(x$wald, shrunken, x$sym, dropped = dropped)
+  expect_equal(nrow(out), 5)
+  expect_equal(out$log2FoldChange[out$gene_id == "g1"], 1.8)
+  expect_equal(out$stat[out$gene_id == "g1"], 10)
+  expect_true(is.na(out$log2FoldChange[out$gene_id == "g5"]))
+  expect_equal(out$stat[out$gene_id == "g5"], -5.3)
+})
