@@ -27,7 +27,8 @@ cat("contrast:", paste(contrast, collapse = " / "), "\n")
 
 detection <- contrast_detection(counts(dds), dds[[contrast[1]]], contrast, min_count, fraction)
 cat("detection rule: at least", detection$n_required[1], "samples of the two groups with",
-    min_count, "or more counts; genes left out:", sum(!detection$keep), "\n")
+    min_count, "or more counts; genes left out:", sum(detection$reason == "low_detection"),
+    "; genes with zero counts in one group:", sum(detection$reason == "zero_in_one_group"), "\n")
 dropped <- if (any(!detection$keep)) {
   results(dds[!detection$keep, ], contrast = contrast, independentFiltering = FALSE)
 } else {

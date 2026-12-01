@@ -5,6 +5,7 @@ Genes 0-79 form a module driven by treatment, 80-159 a module unrelated to any
 factor, 160-239 a module driven by sex. Genes 240-269 change with treatment
 one by one. Gene 270 has an effect large enough to give a p-value of zero.
 Gene 310 has counts in three treated samples and zero everywhere else.
+Gene 311 has counts in every treated sample and zero in every control.
 Genes 271 onward are background; the last 60 have low counts. The fixture
 also writes the fastp and salmon files that the library metrics table reads.
 
@@ -55,6 +56,7 @@ def simulate(n_per_group: int, seed: int):
         counts[300, 0] = counts[300].max() * 400 + 5000
     counts[310] = 0
     counts[310, np.flatnonzero(treated)[:3]] = [60, 85, 70]
+    counts[311] = np.where(treated == 1, 40 + np.arange(n) % 7, 0)
     return counts, treated, sex
 
 

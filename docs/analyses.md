@@ -143,3 +143,12 @@ below the requirement keeps its row with `padj_status = low_detection`, its
 Wald statistic and p-value, and no adjusted p-value; the enrichment ranking
 leaves it out. Every row carries `n_detected_numerator` and
 `n_detected_denominator`.
+
+A gene can pass that count and still have zero counts in every sample of one
+group. Its fold change has no finite estimate, and its Wald p-value is far too
+small (a gene detected in 8 of 11 samples of one group and none of 7 in the
+other reached p = 1e-28 in GSE228031). Such a gene gets
+`padj_status = zero_in_one_group` and no adjusted p-value. The detection
+counts in its row show how consistent the on/off pattern is; a gene present in
+every sample of one group and absent from every sample of the other is worth a
+look on its own.

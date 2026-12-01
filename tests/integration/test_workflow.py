@@ -244,6 +244,9 @@ def test_a_sporadic_gene_is_left_out_of_the_test(large):
     assert row["padj_status"] == "low_detection"
     assert pd.isna(row["padj"]) and not pd.isna(row["pvalue"])
     assert row["n_detected_numerator"] == 3 and row["n_detected_denominator"] == 0
+    switch = results(large).set_index("gene_id").loc["ENSMUSG00000000311"]
+    assert switch["padj_status"] == "zero_in_one_group" and pd.isna(switch["padj"])
+    assert switch["n_detected_numerator"] == 8 and switch["n_detected_denominator"] == 0
     kept = results(large)
     assert (kept.loc[kept["padj_status"] == "tested", ["n_detected_numerator", "n_detected_denominator"]].sum(axis=1) >= 6).all()
 

@@ -10,7 +10,11 @@
 #
 # DESeq2's Wald test gives very small p-values to a gene that is absent from
 # every sample of one group and present in a few samples of the other, so a
-# gene below the requirement is left out of the test for that contrast.
+# gene below the requirement is left out of the test for that contrast
+# (reason "low_detection"). A gene with zero counts in every sample of one
+# group has no finite fold change, whatever its detection in the other group;
+# it is left out too (reason "zero_in_one_group") and stays in the table with
+# its detection counts.
 contrast_detection <- function(counts, group, contrast, min_count, fraction) {
   group <- as.character(group)
   numerator <- group == contrast[2]
@@ -23,7 +27,12 @@ contrast_detection <- function(counts, group, contrast, min_count, fraction) {
     row.names = rownames(counts)
   )
   out$n_required <- required
-  out$keep <- out$n_detected_numerator + out$n_detected_denominator >= required
+  enough <- out$n_detected_numerator + out$n_detected_denominator >= required
+  zero <- rowSums(counts[, numerator, drop = FALSE]) == 0 |
+    rowSums(counts[, denominator, drop = FALSE]) == 0
+  out$reason <- ifelse(!enough, "low_detection", ifelse(zero, "zero_in_one_group", ""))
+  if (fraction <= 0) out$reason <- ""
+  out$keep <- out$reason == ""
   out
 }
 
@@ -64,7 +73,12 @@ assemble_results <- function(wald, final, sym, dropped = NULL, detection = NULL)
     stringsAsFactors = FALSE
   )
   df$padj_status <- padj_status(df$baseMean, df$pvalue, df$padj)
-  df$padj_status[df$gene_id %in% dropped_ids] <- "low_detection"
+  is_dropped <- df$gene_id %in% dropped_ids
+  df$padj_status[is_dropped] <- if (!is.null(detection) && "reason" %in% names(detection)) {
+    detection[df$gene_id[is_dropped], "reason"]
+  } else {
+    "low_detection"
+  }
   extra <- character()
   if (!is.null(detection)) {
     extra <- c("n_detected_numerator", "n_detected_denominator")

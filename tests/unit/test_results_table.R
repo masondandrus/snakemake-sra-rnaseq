@@ -61,7 +61,10 @@ test_that("the detection rule counts samples of the two groups only", {
   expect_equal(d$n_required, rep(6, 4))
   expect_equal(d$n_detected_numerator, c(2, 0, 8, 0))
   expect_equal(d$n_detected_denominator, c(0, 4, 0, 0))
-  expect_equal(d$keep, c(FALSE, FALSE, TRUE, FALSE))
+  expect_equal(d$keep, c(FALSE, FALSE, FALSE, FALSE))
+  expect_equal(d$reason, c("low_detection", "low_detection", "zero_in_one_group", "low_detection"))
+  both <- rbind(counts, in_both = c(rep(25, 8), rep(12, 8), rep(0, 8)))
+  expect_equal(contrast_detection(both, group, c("g", "a", "b"), 10, 0.75)["in_both", "keep"], TRUE)
   expect_true(all(contrast_detection(counts, group, c("g", "a", "b"), 10, 0)$keep))
 })
 
@@ -70,6 +73,7 @@ test_that("a gene left out by the detection rule keeps its row and its reason", 
   dropped <- data.frame(baseMean = 20, log2FoldChange = -23, lfcSE = 4, stat = -5.3,
                         pvalue = 1e-7, padj = 1e-4, row.names = "g5")
   detection <- data.frame(n_detected_numerator = c(8, 8, 8, 0, 0), n_detected_denominator = c(8, 8, 8, 0, 4),
+                          reason = c("", "", "", "", "low_detection"),
                           row.names = c("g1", "g2", "g3", "g4", "g5"))
   out <- assemble_results(x$wald, x$final, x$sym, dropped = dropped, detection = detection)
   expect_equal(nrow(out), 5)
@@ -93,4 +97,18 @@ test_that("a shrunken result without a stat column is accepted", {
   expect_equal(out$stat[out$gene_id == "g1"], 10)
   expect_true(is.na(out$log2FoldChange[out$gene_id == "g5"]))
   expect_equal(out$stat[out$gene_id == "g5"], -5.3)
+})
+
+test_that("a gene with zero counts in one group is marked as such", {
+  x <- make()
+  dropped <- data.frame(baseMean = 30, log2FoldChange = 25, lfcSE = 2, stat = 11,
+                        pvalue = 1e-28, padj = 1e-24, row.names = "g6")
+  detection <- data.frame(n_detected_numerator = c(8, 8, 8, 0, 8), n_detected_denominator = c(8, 8, 8, 0, 0),
+                          reason = c("", "", "", "", "zero_in_one_group"),
+                          row.names = c("g1", "g2", "g3", "g4", "g6"))
+  out <- assemble_results(x$wald, x$final, x$sym, dropped = dropped, detection = detection)
+  row <- out[out$gene_id == "g6", ]
+  expect_equal(row$padj_status, "zero_in_one_group")
+  expect_true(is.na(row$padj))
+  expect_equal(row$n_detected_numerator, 8)
 })

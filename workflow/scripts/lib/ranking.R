@@ -12,7 +12,7 @@ rank_genes <- function(res) {
   no_stat <- is.na(res$stat) | !is.finite(res$stat)
   outlier <- !no_stat & is.na(res$pvalue)
   sparse <- if ("padj_status" %in% names(res)) {
-    !no_stat & !outlier & res$padj_status == "low_detection"
+    !no_stat & !outlier & res$padj_status %in% c("low_detection", "zero_in_one_group")
   } else {
     rep(FALSE, nrow(res))
   }

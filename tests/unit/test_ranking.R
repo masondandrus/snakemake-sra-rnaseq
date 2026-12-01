@@ -51,4 +51,6 @@ test_that("a gene left out by the detection rule is left out of the ranking", {
   out <- rank_genes(res)
   expect_equal(out$ranks$gene_symbol, c("A", "C"))
   expect_equal(unname(out$excluded["low_detection"]), 1)
+  res$padj_status[2] <- "zero_in_one_group"
+  expect_equal(rank_genes(res)$ranks$gene_symbol, c("A", "C"))
 })
