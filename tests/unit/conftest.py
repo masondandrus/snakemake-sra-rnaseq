@@ -1,9 +1,11 @@
 import importlib.util
 import pathlib
+import sys
 
 import pytest
 
 SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "workflow" / "scripts"
+sys.path.insert(0, str(SCRIPTS.parent / "lib"))
 
 
 def load(name):
@@ -26,3 +28,8 @@ def fetch_gwas():
 @pytest.fixture
 def curate():
     return load("curate_samples")
+
+
+@pytest.fixture
+def library_metrics():
+    return load("library_metrics")

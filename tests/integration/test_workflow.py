@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-RULES = ["tximport", "deseq2_init", "deseq2_results", "wgcna",
+RULES = ["library_metrics", "tximport", "deseq2_init", "deseq2_results", "wgcna",
          "axis_deseq2", "axis_wgcna", "axis_file", "convergence"]
 
 
@@ -29,10 +29,10 @@ def r_ready():
 pytestmark = pytest.mark.skipif(not r_ready(), reason="R with DESeq2, tximport and WGCNA not found")
 
 
-def run(workdir, fixture_args, contrasts):
+def run(workdir, fixture_args, contrasts, targets=None):
     subprocess.run([sys.executable, str(REPO / "tests/fixtures/make_fixture.py"),
                     "--out", str(workdir), *fixture_args], check=True, capture_output=True)
-    targets = [f"results/convergence/{c}.convergence.tsv" for c in contrasts]
+    targets = targets or [f"results/main/convergence/{c}.convergence.tsv" for c in contrasts]
     done = subprocess.run(
         [sys.executable, "-m", "snakemake", "-s", str(REPO / "workflow/Snakefile"),
          "--directory", str(workdir), "--cores", "2", "--allowed-rules", *RULES, "--", *targets],
@@ -40,8 +40,8 @@ def run(workdir, fixture_args, contrasts):
     assert done.returncode == 0, done.stderr[-3000:]
 
 
-def modeled_genes(workdir):
-    log = (workdir / "logs/deseq2/init.log").read_text()
+def modeled_genes(workdir, analysis="main"):
+    log = (workdir / f"logs/{analysis}/deseq2/init.log").read_text()
     return int(re.search(r"genes after filtering: (\d+)", log).group(1))
 
 
@@ -64,8 +64,8 @@ def small(tmp_path_factory):
     return workdir
 
 
-def results(workdir, contrast="treated_vs_control"):
-    return pd.read_csv(workdir / f"results/deseq2/{contrast}.results.tsv", sep="\t")
+def results(workdir, contrast="treated_vs_control", analysis="main"):
+    return pd.read_csv(workdir / f"results/{analysis}/deseq2/{contrast}.results.tsv", sep="\t")
 
 
 def test_results_table_holds_every_modeled_gene(large, small):
@@ -90,46 +90,46 @@ def test_a_gene_with_a_zero_p_value_has_a_finite_statistic(large):
 
 
 def test_hubs_come_from_modules_associated_with_the_contrast(large):
-    hub = pd.read_csv(large / "results/convergence/treated_vs_control.axis.HUB.tsv", sep="\t")
+    hub = pd.read_csv(large / "results/main/convergence/treated_vs_control.axis.HUB.tsv", sep="\t")
     b = block(hub["gene_id"])
     assert ((b < 80).sum()) >= 60
     assert ((b >= 80) & (b < 240)).sum() == 0
 
-    hub_sex = pd.read_csv(large / "results/convergence/F_vs_M.axis.HUB.tsv", sep="\t")
+    hub_sex = pd.read_csv(large / "results/main/convergence/F_vs_M.axis.HUB.tsv", sep="\t")
     b = block(hub_sex["gene_id"])
     assert ((b >= 160) & (b < 240)).sum() >= 60
     assert (b < 160).sum() == 0
 
 
 def test_module_trait_table_is_corrected_across_modules(large):
-    trait = pd.read_csv(large / "results/wgcna/treated_vs_control.HUB.module_trait.tsv", sep="\t")
+    trait = pd.read_csv(large / "results/main/wgcna/treated_vs_control.HUB.module_trait.tsv", sep="\t")
     assert "grey" not in set(trait["module"])
     assert (trait["padj"] >= trait["p"]).all()
-    prov = json.loads((large / "results/convergence/treated_vs_control.axis.HUB.provenance.json").read_text())
+    prov = json.loads((large / "results/main/convergence/treated_vs_control.axis.HUB.provenance.json").read_text())
     assert prov["design"] == "~sex + condition"
     assert prov["n_modules_associated"] == int((trait["padj"] < 0.05).sum())
 
 
 def test_network_records_its_soft_threshold(large):
-    prov = json.loads((large / "results/wgcna/provenance.json").read_text())
+    prov = json.loads((large / "results/main/wgcna/provenance.json").read_text())
     assert prov["skipped"] is False
     assert prov["scale_free_r2_cut"] == 0.8
-    fit = pd.read_csv(large / "results/wgcna/soft_threshold.tsv", sep="\t")
+    fit = pd.read_csv(large / "results/main/wgcna/soft_threshold.tsv", sep="\t")
     assert prov["soft_power"] in set(fit["Power"])
 
 
 def test_small_study_skips_the_network_and_says_so(small):
-    prov = json.loads((small / "results/convergence/treated_vs_control.axis.HUB.provenance.json").read_text())
+    prov = json.loads((small / "results/main/convergence/treated_vs_control.axis.HUB.provenance.json").read_text())
     assert prov["skipped"] is True
     assert "below the minimum" in prov["skip_reason"]
-    conv = pd.read_csv(small / "results/convergence/treated_vs_control.convergence.tsv", sep="\t")
+    conv = pd.read_csv(small / "results/main/convergence/treated_vs_control.convergence.tsv", sep="\t")
     assert not conv["HUB"].any()
     assert conv["DEG"].any()
     assert (conv["n_evidence"] >= 1).all()
 
 
 def convergence(workdir, contrast="treated_vs_control", kind="convergence.tsv"):
-    path = workdir / f"results/convergence/{contrast}.{kind}"
+    path = workdir / f"results/main/convergence/{contrast}.{kind}"
     if kind.endswith("json"):
         return json.loads(path.read_text())
     return pd.read_csv(path, sep="\t")
@@ -183,3 +183,57 @@ def test_axis_states_and_counts_in_the_table(large, small):
     assert hub["status"] == "skipped"
     assert set(convergence(small)["HUB_state"]) == {"axis_skipped"}
     assert "HUB" not in set(convergence(small, kind="overlap.tsv")["axis"])
+
+
+@pytest.fixture(scope="module")
+def by_sex(tmp_path_factory):
+    workdir = tmp_path_factory.mktemp("analyses_by_sex")
+    targets = [f"results/{a}/deseq2/treated_vs_control.results.tsv" for a in ("females", "males")]
+    targets += ["results/everyone/deseq2/pc_associations.tsv", "results/qc/library_metrics.tsv"]
+    run(workdir, ["--analyses-by-sex"], [], targets)
+    return workdir
+
+
+def samples_in(workdir, analysis):
+    log = (workdir / f"logs/{analysis}/deseq2/init.log").read_text()
+    return int(re.search(r"samples: (\d+)", log).group(1))
+
+
+def test_each_analysis_models_its_own_samples(by_sex):
+    assert samples_in(by_sex, "females") == 8
+    assert samples_in(by_sex, "males") == 7
+    assert samples_in(by_sex, "everyone") == 16
+    counts = pd.read_csv(by_sex / "results/males/counts/gene_counts.tsv", sep="\t")
+    assert "ctl_00" not in counts.columns and counts.shape[1] == 8
+    for analysis in ("females", "males"):
+        table = results(by_sex, analysis=analysis)
+        assert len(table) == modeled_genes(by_sex, analysis)
+        hits = table[table["padj"] < 0.05]
+        b = block(hits["gene_id"])
+        assert ((b >= 240) & (b <= 270)).sum() >= 15
+
+
+def test_a_descriptive_analysis_fits_no_model_and_writes_no_results(by_sex):
+    log = (by_sex / "logs/everyone/deseq2/init.log").read_text()
+    assert "no model fit" in log
+    assert not list((by_sex / "results/everyone/deseq2").glob("*.results.tsv"))
+    scores = pd.read_csv(by_sex / "results/everyone/deseq2/pca_scores.tsv", sep="\t")
+    assert len(scores) == 16 and {"PC1", "PC2"} <= set(scores.columns)
+
+
+def test_components_are_screened_against_sample_and_library_variables(by_sex):
+    table = pd.read_csv(by_sex / "results/everyone/deseq2/pc_associations.tsv", sep="\t")
+    assert {"condition", "sex", "mapping_rate", "duplication_rate"} <= set(table["covariate"])
+    assert "run" not in set(table["covariate"]) and "sample" not in set(table["covariate"])
+    assert "q30_rate" not in set(table["covariate"])
+    best = table.groupby("covariate")["p"].min()
+    assert best["sex"] < 0.01 and best["condition"] < 0.05
+    assert (table["padj"] >= table["p"]).all()
+
+
+def test_library_metrics_cover_every_library(by_sex):
+    metrics = pd.read_csv(by_sex / "results/qc/library_metrics.tsv", sep="\t")
+    assert len(metrics) == 16
+    assert metrics["mapping_rate"].between(0.79, 0.81).all()
+    assert metrics["decoy_fraction"].between(0.049, 0.051).all()
+    assert (metrics["rrna_fraction"] > 0).all()

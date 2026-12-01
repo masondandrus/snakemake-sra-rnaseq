@@ -20,13 +20,13 @@ wildcard_constraints:
 # ---------------------------------------------------------------------------
 rule axis_deseq2:
     input:
-        src="results/deseq2/{contrast}.results.tsv",
+        src="results/{analysis}/deseq2/{contrast}.results.tsv",
     output:
-        tsv="results/convergence/{contrast}.axis.{axis}.tsv",
-        provenance="results/convergence/{contrast}.axis.{axis}.provenance.json",
-        background="results/convergence/{contrast}.axis.{axis}.background.tsv",
+        tsv="results/{analysis}/convergence/{contrast}.axis.{axis}.tsv",
+        provenance="results/{analysis}/convergence/{contrast}.axis.{axis}.provenance.json",
+        background="results/{analysis}/convergence/{contrast}.axis.{axis}.background.tsv",
     log:
-        "logs/annotation/{contrast}.axis.{axis}.log",
+        "logs/{analysis}/annotation/{contrast}.axis.{axis}.log",
     wildcard_constraints:
         axis=axis_constraint(axes_of_type("deseq2")),
     params:
@@ -44,17 +44,17 @@ rule axis_wgcna:
     """Hub genes of the modules associated with this contrast. The association
     is fitted with the DESeq2 design formula and corrected across modules."""
     input:
-        src="results/wgcna/modules.tsv",
-        eigengenes="results/wgcna/eigengenes.tsv",
-        src_provenance="results/wgcna/provenance.json",
-        dds="results/deseq2/dds.rds",
+        src="results/{analysis}/wgcna/modules.tsv",
+        eigengenes="results/{analysis}/wgcna/eigengenes.tsv",
+        src_provenance="results/{analysis}/wgcna/provenance.json",
+        dds="results/{analysis}/deseq2/dds.rds",
     output:
-        tsv="results/convergence/{contrast}.axis.{axis}.tsv",
-        provenance="results/convergence/{contrast}.axis.{axis}.provenance.json",
-        background="results/convergence/{contrast}.axis.{axis}.background.tsv",
-        module_trait="results/wgcna/{contrast}.{axis}.module_trait.tsv",
+        tsv="results/{analysis}/convergence/{contrast}.axis.{axis}.tsv",
+        provenance="results/{analysis}/convergence/{contrast}.axis.{axis}.provenance.json",
+        background="results/{analysis}/convergence/{contrast}.axis.{axis}.background.tsv",
+        module_trait="results/{analysis}/wgcna/{contrast}.{axis}.module_trait.tsv",
     log:
-        "logs/annotation/{contrast}.axis.{axis}.log",
+        "logs/{analysis}/annotation/{contrast}.axis.{axis}.log",
     wildcard_constraints:
         axis=axis_constraint(axes_of_type("wgcna")),
     params:
@@ -62,8 +62,8 @@ rule axis_wgcna:
         type="wgcna",
         species=lambda w: AXIS_BY_NAME[w.axis].get("species") or ANNOT["species"],
         opts=lambda w: AXIS_BY_NAME[w.axis],
-        contrast=lambda w: config["contrasts"][w.contrast],
-        design=config["deseq2"]["design"],
+        contrast=contrast_of,
+        design=analysis_value("design"),
         kme_threshold=WGCNA_OPTS.get("kme_threshold", 0.8),
         module_alpha=WGCNA_OPTS.get("module_alpha", 0.05),
     conda:
@@ -73,18 +73,18 @@ rule axis_wgcna:
 
 
 rule wgcna:
-    """Co-expression modules, eigengenes and kME, built once from all samples.
+    """Co-expression modules, eigengenes and kME, built once per analysis from all of its samples.
     Below wgcna.min_samples the rule writes empty tables and records why."""
     input:
-        vst="results/deseq2/vst.rds",
+        vst="results/{analysis}/deseq2/vst.rds",
     output:
-        modules="results/wgcna/modules.tsv",
-        eigengenes="results/wgcna/eigengenes.tsv",
-        soft_threshold="results/wgcna/soft_threshold.tsv",
-        plot=report("results/wgcna/modules.png", category="Co-expression"),
-        provenance="results/wgcna/provenance.json",
+        modules="results/{analysis}/wgcna/modules.tsv",
+        eigengenes="results/{analysis}/wgcna/eigengenes.tsv",
+        soft_threshold="results/{analysis}/wgcna/soft_threshold.tsv",
+        plot=report("results/{analysis}/wgcna/modules.png", category="Co-expression"),
+        provenance="results/{analysis}/wgcna/provenance.json",
     log:
-        "logs/annotation/wgcna.log",
+        "logs/{analysis}/annotation/wgcna.log",
     params:
         min_samples=WGCNA_OPTS.get("min_samples", 15),
         n_top_genes=WGCNA_OPTS.get("n_top_genes", 5000),
@@ -186,11 +186,11 @@ rule convergence:
     """Gene-level state on every axis, the overlap of each axis with the
     reference axis, and the table of genes with any evidence."""
     input:
-        results="results/deseq2/{contrast}.results.tsv",
+        results="results/{analysis}/deseq2/{contrast}.results.tsv",
         axes=axis_inputs,
         provenance=axis_provenance,
         backgrounds=lambda w: [
-            axis_path(a["name"], w.contrast, "background.tsv")
+            axis_path(a["name"], w.analysis, w.contrast, "background.tsv")
             for a in AXES if a["type"] in INTERNAL_TYPES
         ],
         orthologs=[ortholog_path(s) for s in ortholog_targets()],
@@ -198,12 +198,12 @@ rule convergence:
             ortholog_path(s, "provenance.json") for s in ortholog_targets()
         ],
     output:
-        tsv="results/convergence/{contrast}.convergence.tsv",
-        overlap="results/convergence/{contrast}.overlap.tsv",
-        plot=report("results/convergence/{contrast}.upset.png", category="Convergence"),
-        provenance="results/convergence/{contrast}.provenance.json",
+        tsv="results/{analysis}/convergence/{contrast}.convergence.tsv",
+        overlap="results/{analysis}/convergence/{contrast}.overlap.tsv",
+        plot=report("results/{analysis}/convergence/{contrast}.upset.png", category="Convergence"),
+        provenance="results/{analysis}/convergence/{contrast}.provenance.json",
     log:
-        "logs/annotation/convergence.{contrast}.log",
+        "logs/{analysis}/annotation/convergence.{contrast}.log",
     params:
         species=ANNOT.get("species"),
         orthologs=ANNOT.get("orthologs", True),

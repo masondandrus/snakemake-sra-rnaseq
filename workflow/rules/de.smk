@@ -1,21 +1,30 @@
-"""Differential expression with DESeq2."""
+"""Differential expression with DESeq2, once per analysis."""
 
 
 rule deseq2_init:
+    """Model fit, variance-stabilized counts, principal components and their
+    association with sample-sheet columns and library metrics. An analysis
+    without contrasts gets size factors and the diagnostics, and no model fit."""
     input:
-        txi="results/counts/txi.rds",
+        txi="results/{analysis}/counts/txi.rds",
         samples=config["samples"],
+        metrics="results/qc/library_metrics.tsv",
     output:
-        dds="results/deseq2/dds.rds",
-        vst="results/deseq2/vst.rds",
-        pca=report("results/deseq2/pca.png", category="Diagnostics"),
+        dds="results/{analysis}/deseq2/dds.rds",
+        vst="results/{analysis}/deseq2/vst.rds",
+        pca=report("results/{analysis}/deseq2/pca.png", category="Diagnostics"),
+        scores="results/{analysis}/deseq2/pca_scores.tsv",
+        associations="results/{analysis}/deseq2/pc_associations.tsv",
     log:
-        "logs/deseq2/init.log",
+        "logs/{analysis}/deseq2/init.log",
     params:
-        design=config["deseq2"]["design"],
-        min_count=config["deseq2"]["min_count"],
-        min_samples=config["deseq2"]["min_samples"],
-        pca_group=config["deseq2"]["pca_group"],
+        design=analysis_value("design"),
+        min_count=analysis_value("min_count"),
+        min_samples=analysis_value("min_samples"),
+        pca_group=analysis_value("pca_group"),
+        subject=analysis_value("subject"),
+        factors=lambda w: sorted({c[0] for c in ANALYSES[w.analysis]["contrasts"].values()}),
+        fit=lambda w: bool(ANALYSES[w.analysis]["contrasts"]),
     conda:
         "../envs/deseq2.yaml"
     threads: 1
@@ -27,17 +36,17 @@ rule deseq2_init:
 
 rule deseq2_results:
     input:
-        dds="results/deseq2/dds.rds",
+        dds="results/{analysis}/deseq2/dds.rds",
         tx2gene="resources/reference/tx2gene.tsv",
     output:
-        tsv="results/deseq2/{contrast}.results.tsv",
-        ma=report("results/deseq2/{contrast}.ma.png", category="Differential expression"),
+        tsv="results/{analysis}/deseq2/{contrast}.results.tsv",
+        ma=report("results/{analysis}/deseq2/{contrast}.ma.png", category="Differential expression"),
     log:
-        "logs/deseq2/{contrast}.log",
+        "logs/{analysis}/deseq2/{contrast}.log",
     params:
-        contrast=lambda w: config["contrasts"][w.contrast],
-        alpha=config["deseq2"]["alpha"],
-        shrink=config["deseq2"]["lfc_shrink"],
+        contrast=contrast_of,
+        alpha=analysis_value("alpha"),
+        shrink=analysis_value("lfc_shrink"),
     conda:
         "../envs/deseq2.yaml"
     threads: 1
@@ -50,13 +59,13 @@ rule deseq2_results:
 rule fgsea:
     """Rank-based enrichment on every modeled gene with a Wald statistic."""
     input:
-        results="results/deseq2/{contrast}.results.tsv",
+        results="results/{analysis}/deseq2/{contrast}.results.tsv",
     output:
-        tsv="results/enrichment/{contrast}.gsea.tsv",
-        ranks="results/enrichment/{contrast}.ranks.tsv",
-        plot=report("results/enrichment/{contrast}.gsea.png", category="Enrichment"),
+        tsv="results/{analysis}/enrichment/{contrast}.gsea.tsv",
+        ranks="results/{analysis}/enrichment/{contrast}.ranks.tsv",
+        plot=report("results/{analysis}/enrichment/{contrast}.gsea.png", category="Enrichment"),
     log:
-        "logs/fgsea/{contrast}.log",
+        "logs/{analysis}/fgsea/{contrast}.log",
     params:
         species=ENRICH["species"],
         min_size=ENRICH.get("min_size", 15),
@@ -72,18 +81,20 @@ rule fgsea:
 
 rule report_html:
     input:
-        dds="results/deseq2/dds.rds",
-        vst="results/deseq2/vst.rds",
-        results="results/deseq2/{contrast}.results.tsv",
-        gsea="results/enrichment/{contrast}.gsea.tsv",
-        gsea_plot="results/enrichment/{contrast}.gsea.png",
+        dds="results/{analysis}/deseq2/dds.rds",
+        vst="results/{analysis}/deseq2/vst.rds",
+        results="results/{analysis}/deseq2/{contrast}.results.tsv",
+        gsea="results/{analysis}/enrichment/{contrast}.gsea.tsv",
+        gsea_plot="results/{analysis}/enrichment/{contrast}.gsea.png",
+        associations="results/{analysis}/deseq2/pc_associations.tsv",
     output:
-        report("results/report/{contrast}.report.html", category="Report"),
+        report("results/{analysis}/report/{contrast}.report.html", category="Report"),
     log:
-        "logs/report/{contrast}.log",
+        "logs/{analysis}/report/{contrast}.log",
     params:
-        contrast=lambda w: config["contrasts"][w.contrast],
-        alpha=config["deseq2"]["alpha"],
+        analysis=lambda w: w.analysis,
+        contrast=contrast_of,
+        alpha=analysis_value("alpha"),
     conda:
         "../envs/report.yaml"
     threads: 2

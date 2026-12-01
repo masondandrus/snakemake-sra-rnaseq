@@ -61,6 +61,8 @@ rule salmon_quant_pe:
         lib="results/salmon/{run}/lib_format_counts.json",
     log:
         "logs/salmon/quant/{run}.log",
+    benchmark:
+        "benchmarks/salmon/{run}.tsv"
     params:
         libtype=config["salmon"]["libtype"],
         extra=config["salmon"]["extra"],
@@ -90,6 +92,8 @@ rule salmon_quant_se:
         lib="results/salmon/{run}/lib_format_counts.json",
     log:
         "logs/salmon/quant/{run}.log",
+    benchmark:
+        "benchmarks/salmon/{run}.tsv"
     params:
         libtype=config["salmon"]["libtype"],
         extra=config["salmon"]["extra"],
@@ -128,16 +132,21 @@ rule tx2gene:
 
 
 rule tximport:
+    """Gene-level counts for the libraries of one analysis."""
     input:
-        quants=expand("results/salmon/{run}/quant.sf", run=RUNS),
+        quants=lambda w: expand(
+            "results/salmon/{run}/quant.sf", run=ANALYSES[w.analysis]["runs"]
+        ),
         tx2gene="resources/reference/tx2gene.tsv",
         samples=config["samples"],
     output:
-        counts="results/counts/gene_counts.tsv",
-        tpm="results/counts/gene_tpm.tsv",
-        rds="results/counts/txi.rds",
+        counts="results/{analysis}/counts/gene_counts.tsv",
+        tpm="results/{analysis}/counts/gene_tpm.tsv",
+        rds="results/{analysis}/counts/txi.rds",
     log:
-        "logs/tximport.log",
+        "logs/{analysis}/tximport.log",
+    params:
+        runs=analysis_value("runs"),
     conda:
         "../envs/deseq2.yaml"
     threads: 1

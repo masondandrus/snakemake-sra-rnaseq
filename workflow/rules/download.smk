@@ -1,5 +1,10 @@
 """Retrieval of raw reads from SRA and of the reference transcriptome.
 
+Each download holds one unit of the `sra_download` resource and each
+conversion one unit of `fastq_scratch`. Cap them on the command line, for
+example `--resources sra_download=3 fastq_scratch=3`, to bound the disk that
+waiting archives and uncompressed reads occupy.
+
 fasterq-dump is run through prefetch first: prefetch is resumable and far more
 reliable over long transfers than streaming fasterq-dump directly, which is the
 usual cause of silent truncation on large studies.
@@ -15,10 +20,13 @@ rule prefetch:
         max_size=config["sra"]["max_size"],
     conda:
         "../envs/sra-tools.yaml"
+    benchmark:
+        "benchmarks/prefetch/{run}.tsv"
     retries: 3
     threads: 1
     resources:
         runtime=120,
+        sra_download=1,
     shell:
         "prefetch {wildcards.run} "
         "--max-size {params.max_size} "
@@ -36,11 +44,14 @@ rule fasterq_dump_pe:
         r2=temp("results/fastq/{run}_2.fastq.gz"),
     log:
         "logs/fasterq_dump/{run}.log",
+    benchmark:
+        "benchmarks/fasterq_dump/{run}.tsv"
     conda:
         "../envs/sra-tools.yaml"
     threads: 6
     resources:
         runtime=120,
+        fastq_scratch=1,
     shell:
         """
         (
@@ -66,11 +77,14 @@ rule fasterq_dump_se:
         temp("results/fastq/{run}.fastq.gz"),
     log:
         "logs/fasterq_dump/{run}.log",
+    benchmark:
+        "benchmarks/fasterq_dump/{run}.tsv"
     conda:
         "../envs/sra-tools.yaml"
     threads: 6
     resources:
         runtime=120,
+        fastq_scratch=1,
     shell:
         """
         (

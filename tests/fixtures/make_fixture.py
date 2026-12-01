@@ -4,7 +4,8 @@
 Genes 0-79 form a module driven by treatment, 80-159 a module unrelated to any
 factor, 160-239 a module driven by sex. Genes 240-269 change with treatment
 one by one. Gene 270 has an effect large enough to give a p-value of zero.
-Genes 271 onward are background; the last 60 have low counts.
+Genes 271 onward are background; the last 60 have low counts. The fixture
+also writes the fastp and salmon files that the library metrics table reads.
 
 The fixture also holds an ortholog table to human for genes 0-999 (genes 0-9
 have two orthologs each, genes 1000 onward have none), a human gene list
@@ -13,6 +14,8 @@ that names every tenth gene.
 """
 
 import argparse
+import gzip
+import json
 import pathlib
 
 import numpy as np
@@ -76,6 +79,13 @@ def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict
         {"tx_id": tx, "gene_id": genes, "gene_symbol": [f"Gene{g}" for g in range(N_GENES)]}
     ).to_csv(ref / "tx2gene.tsv", sep="\t", index=False)
 
+    with gzip.open(ref / "transcriptome.fa.gz", "wt") as fh:
+        for g in range(N_GENES):
+            biotype = "rRNA" if g == 271 else "protein_coding"
+            fh.write(f">{tx[g]}.1|{genes[g]}.1|-|-|Gene{g}-201|Gene{g}|1500|{biotype}|\nACGT\n")
+
+    fastp_dir = workdir / "results" / "qc" / "fastp"
+    fastp_dir.mkdir(parents=True, exist_ok=True)
     eff = 1300.0
     for j, run in enumerate(runs):
         reads = counts[:, j].astype(float)
@@ -92,6 +102,16 @@ def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict
                 "NumReads": reads,
             }
         ).to_csv(out / "quant.sf", sep="\t", index=False)
+        total = int(reads.sum() / 0.8)
+        (out / "aux_info").mkdir(exist_ok=True)
+        (out / "aux_info" / "meta_info.json").write_text(json.dumps(
+            {"num_processed": total, "num_mapped": int(reads.sum()),
+             "num_decoy_fragments": int(0.05 * total), "num_fragments_filtered_vm": 0}))
+        (out / "lib_format_counts.json").write_text(json.dumps({"expected_format": "SR"}))
+        (fastp_dir / f"{run}.fastp.json").write_text(json.dumps(
+            {"summary": {"before_filtering": {"total_reads": int(total / 0.9), "q30_rate": 0.9},
+                         "after_filtering": {"total_reads": total}},
+             "duplication": {"rate": 0.2 + 0.01 * (j % 5)}}))
 
     config = {
         "samples": "config/samples.tsv",
@@ -154,6 +174,12 @@ def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict
     config["deseq2"]["design"] = extra_config.get("design", "~ condition")
     if extra_config.get("sex_contrast"):
         config["contrasts"]["F_vs_M"] = ["sex", "F", "M"]
+    if extra_config.get("analyses_by_sex"):
+        config["analyses"] = {
+            "females": {"subset": {"sex": "F"}, "min_samples": 2},
+            "males": {"subset": {"sex": ["M"]}, "min_samples": 2, "exclude": ["ctl_00"]},
+            "everyone": {"contrasts": {}, "design": "~ 1", "pca_group": "sex"},
+        }
     with open(workdir / "config" / "config.yaml", "w") as fh:
         yaml.safe_dump(config, fh, sort_keys=False)
 
@@ -166,7 +192,10 @@ if __name__ == "__main__":
     ap.add_argument("--design", default="~ condition")
     ap.add_argument("--sex-contrast", action="store_true",
                     help="add a second contrast, F against M")
+    ap.add_argument("--analyses-by-sex", action="store_true",
+                    help="declare one analysis per sex and one descriptive analysis of all samples")
     args = ap.parse_args()
     write(pathlib.Path(args.out), args.n_per_group, args.seed,
-          {"design": args.design, "sex_contrast": args.sex_contrast})
+          {"design": args.design, "sex_contrast": args.sex_contrast,
+           "analyses_by_sex": args.analyses_by_sex})
     print(f"fixture written to {args.out}")

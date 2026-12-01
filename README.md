@@ -37,7 +37,7 @@ snakemake -n
 snakemake --use-conda --cores 16
 ```
 
-Outputs land in `results/`: `counts/gene_counts.tsv`, `qc/multiqc_report.html`, `deseq2/*.results.tsv`, and diagnostic PCA/MA plots.
+Shared outputs land in `results/qc/` (`multiqc_report.html`, `library_metrics.tsv`) and `results/salmon/`. Each analysis writes under `results/<analysis>/`: `counts/gene_counts.tsv`, `deseq2/*.results.tsv`, `deseq2/pc_associations.tsv`, enrichment tables, and one HTML report per contrast. A configuration without an `analyses` block has one analysis, `main`.
 
 ## Building the sample sheet with SQL
 
@@ -108,6 +108,34 @@ prompt hash, input hash, token usage, and the raw response. Commit it next to
 the sample sheet.
 
 Cost is a few cents per study at current API rates.
+
+## More than one analysis from one study
+
+A study often holds samples that one model must not mix: two tissues from the
+same animals, two cohorts, two time courses. The `analyses` block gives each
+subset its own design and contrasts, while download, trimming and
+quantification run once:
+
+```yaml
+subject_column: "mouse_id"
+
+analyses:
+  BLA:
+    subset: {brain_region: "BLA"}
+  NAc:
+    subset: {brain_region: "NAc"}
+    design: "~ batch + group"
+  all_libraries:
+    contrasts: {}            # counts and diagnostics, no model
+    pca_group: "brain_region"
+```
+
+With `subject_column` set, the workflow stops before any job runs when an
+analysis with contrasts holds two samples of one subject and its design has no
+term for that column. Each analysis also screens its first five principal
+components against every sample-sheet column and every library metric (mapping
+rate, decoy fraction, duplication, insert size, ribosomal and mitochondrial
+share). [docs/analyses.md](docs/analyses.md) has the details.
 
 ## Design decisions
 
@@ -209,7 +237,8 @@ config/
   config.yaml            reference URLs, tool parameters, design, contrasts
   samples.tsv            one row per SRA run
 workflow/
-  Snakefile              config parsing, input helpers, targets
+  Snakefile              targets
+  lib/analyses.py        resolves and checks the analyses a configuration declares
   rules/                 download, qc, quant, de
   envs/                  pinned conda environments, one per toolchain
   scripts/               tx2gene.py, tximport.R, deseq2_init.R, deseq2_results.R
@@ -229,6 +258,8 @@ resources/
 | `deseq2.design` | Any DESeq2 formula over columns present in the sample sheet. |
 | `deseq2.min_count` / `min_samples` | Pre-filtering threshold, independent of the design. |
 | `contrasts` | `[factor, numerator, denominator]` per contrast; the key becomes the output filename. |
+| `analyses` | Optional. Named subsets of the sample sheet, each with its own design and contrasts. Settings an entry leaves out come from `deseq2` and `contrasts`. |
+| `subject_column` | Optional. Column that identifies the animal or donor; guards against a model over repeated subjects. |
 
 Non-human studies need the transcriptome and genome URLs changed. `tx2gene.py` parses GENCODE-style pipe-delimited FASTA headers; an Ensembl FASTA needs a GTF-derived map instead.
 
@@ -238,22 +269,22 @@ Non-human studies need the transcriptome and genome URLs changed. `tx2gene.py` p
 snakemake --use-conda --profile <your-profile> --jobs 100
 ```
 
-Rules declare `threads` and `mem_mb`. The salmon index build is the memory ceiling at roughly 32 GB for a decoy-aware human index.
+Rules declare `threads` and `mem_mb`. The salmon index build is the memory ceiling at roughly 32 GB for a decoy-aware human index. Each download holds one unit of `sra_download` and each conversion one unit of `fastq_scratch`; `--resources sra_download=3 fastq_scratch=3` bounds the disk that waiting archives and uncompressed reads occupy. Download, conversion and salmon jobs write time and peak memory to `benchmarks/`.
 
 ## Testing
 
-CI runs `snakemake --lint`, a full dry run against `.test/config.yaml`, a static check of the Python scripts, and the Python unit tests on every push. Run the same checks locally:
+CI runs `snakemake --lint` and a full dry run in the `.test` working directory, a static check of the Python scripts, and the Python unit tests on every push. `.test` holds its own configuration, so the checks read nothing from `config/config.yaml`. Run the same checks locally:
 
 ```bash
-snakemake --lint
-snakemake -n --configfile .test/config.yaml
+snakemake --lint --directory .test
+snakemake -n --directory .test
 python -m pytest tests/unit
 ```
 
 Two further layers need R with DESeq2, tximport and WGCNA, and CI does not run them yet:
 
 ```bash
-Rscript tests/unit/run_r_tests.R .        # results table, enrichment ranking, module-trait model
+Rscript tests/unit/run_r_tests.R .        # results table, enrichment ranking, module-trait model, component screen
 python -m pytest tests/integration        # salmon output to convergence table on synthetic data
 ```
 

@@ -24,6 +24,8 @@ dds      <- readRDS(snakemake@input[["dds"]])
 vsd      <- readRDS(snakemake@input[["vst"]])
 res      <- read.delim(snakemake@input[["results"]], stringsAsFactors = FALSE)
 gsea     <- read.delim(snakemake@input[["gsea"]], stringsAsFactors = FALSE)
+assoc    <- read.delim(snakemake@input[["associations"]], stringsAsFactors = FALSE)
+analysis <- snakemake@params[["analysis"]]
 contrast <- unlist(snakemake@params[["contrast"]])
 alpha    <- as.numeric(snakemake@params[["alpha"]])
 
@@ -33,7 +35,7 @@ n_sig <- sum(res$padj < alpha, na.rm = TRUE)
 
 ## Summary
 
-Contrast: **`r label`** (factor `r contrast[1]`), tested at padj < `r alpha`.
+Analysis: **`r analysis`**. Contrast: **`r label`** (factor `r contrast[1]`), tested at padj < `r alpha`.
 
 - Samples: **`r ncol(dds)`** (`r paste(table(colData(dds)[[contrast[1]]]), names(table(colData(dds)[[contrast[1]]])), collapse = ", ")`)
 - Genes retained after filtering: **`r nrow(dds)`**
@@ -70,6 +72,25 @@ Separation by condition here means treatment is the dominant source of variance.
 Absence of separation does not by itself invalidate a short list of consistently
 changed genes — it means condition is not the largest axis of variation, which
 is common when between-animal or dissection variability is high.
+
+### Components against sample and library variables
+
+Each of the first five components is regressed on every sample-sheet column
+and every library metric, one at a time. The table lists the associations at
+padj < 0.05 (Benjamini-Hochberg across all pairs). A technical variable that
+explains a leading component, and that is unevenly spread over the groups of
+this contrast, can produce or hide differences between the groups.
+
+```{r assoc}
+shown <- assoc %>%
+  filter(!is.na(padj), padj < 0.05) %>%
+  mutate(r_squared = round(r_squared, 3), across(c(p, padj), ~ signif(.x, 3)))
+if (nrow(shown)) {
+  datatable(shown, options = list(pageLength = 10, scrollX = TRUE), rownames = FALSE)
+} else {
+  cat("No component is associated with any variable at padj < 0.05.")
+}
+```
 
 ### Sample-to-sample distance
 

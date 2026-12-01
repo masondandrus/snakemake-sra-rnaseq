@@ -1,0 +1,118 @@
+"""Resolve the analyses a configuration declares.
+
+An analysis is a subset of the sample sheet with its own design and contrasts.
+Download, trimming and quantification run once and every analysis shares them.
+"""
+
+import re
+
+RESERVED_NAMES = {"salmon", "qc", "fastq", "trimmed", "scratch"}
+SETTINGS = ("design", "min_count", "min_samples", "alpha", "lfc_shrink", "pca_group")
+METRIC_COLUMNS = (
+    "read_pairs", "kept_fraction", "q30_rate", "duplication_rate", "insert_size_peak",
+    "adapter_trimmed_fraction", "mapping_rate", "decoy_fraction", "filtered_fraction",
+    "mapped_fragments", "rrna_fraction", "mito_fraction", "top_gene_fraction",
+)
+
+
+def design_terms(design):
+    return set(re.findall(r"[A-Za-z_.][A-Za-z0-9_.]*", design or ""))
+
+
+def _as_list(value):
+    return value if isinstance(value, list) else [value]
+
+
+def resolve_analyses(config, samples):
+    """Return {name: settings} with the runs and samples of each analysis.
+
+    Without an `analyses` block there is one analysis, "main", built from the
+    top-level `deseq2` and `contrasts` blocks.
+    """
+    base = config.get("deseq2") or {}
+    declared = config.get("analyses") or {"main": {}}
+    subject = config.get("subject_column")
+    if subject and subject not in samples.columns:
+        raise ValueError(f"subject_column '{subject}' is not a column of the sample sheet")
+
+    resolved = {}
+    for name, spec in declared.items():
+        name, spec = str(name), spec or {}
+        if name in RESERVED_NAMES or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
+            raise ValueError(
+                f"analysis name '{name}' is not usable: use letters, digits, '_', '.', '-', "
+                f"and none of {sorted(RESERVED_NAMES)}"
+            )
+
+        rows = samples
+        for column, wanted in (spec.get("subset") or {}).items():
+            if column not in samples.columns:
+                raise ValueError(f"analysis '{name}': subset column '{column}' is not in the sample sheet")
+            rows = rows[rows[column].isin([str(v) for v in _as_list(wanted)])]
+        excluded = [str(s) for s in spec.get("exclude") or []]
+        unknown = sorted(set(excluded) - set(rows["sample"]))
+        if unknown:
+            raise ValueError(f"analysis '{name}': excluded samples are not in the analysis: {unknown}")
+        rows = rows[~rows["sample"].isin(excluded)]
+        if rows.empty:
+            raise ValueError(f"analysis '{name}' selects no samples")
+        if rows["sample"].duplicated().any():
+            repeated = sorted(rows.loc[rows["sample"].duplicated(), "sample"].unique())
+            raise ValueError(
+                f"analysis '{name}': sample names occur on more than one run: {repeated}. "
+                "The workflow does not merge runs of one sample."
+            )
+
+        settings = {key: spec.get(key, base.get(key)) for key in SETTINGS}
+        contrasts = spec["contrasts"] if "contrasts" in spec else config.get("contrasts")
+        contrasts = contrasts or {}
+        if not settings["design"]:
+            if contrasts:
+                raise ValueError(f"analysis '{name}' has contrasts and no design")
+            settings["design"] = "~ 1"
+        terms = design_terms(settings["design"])
+        missing = sorted(terms - set(samples.columns) - set(METRIC_COLUMNS))
+        if missing:
+            raise ValueError(
+                f"analysis '{name}': design terms {missing} are neither sample-sheet columns "
+                "nor library metrics"
+            )
+
+        for label, contrast in contrasts.items():
+            if not isinstance(contrast, list) or len(contrast) != 3:
+                raise ValueError(
+                    f"analysis '{name}', contrast '{label}': give [factor, numerator, denominator]"
+                )
+            factor, numerator, denominator = (str(v) for v in contrast)
+            if factor not in samples.columns:
+                raise ValueError(f"analysis '{name}', contrast '{label}': '{factor}' is not a sample-sheet column")
+            if factor not in terms:
+                raise ValueError(f"analysis '{name}', contrast '{label}': '{factor}' is not in the design {settings['design']}")
+            levels = set(rows[factor])
+            absent = [level for level in (numerator, denominator) if level not in levels]
+            if absent:
+                raise ValueError(
+                    f"analysis '{name}', contrast '{label}': no sample has {factor} = {absent}"
+                )
+
+        if subject and contrasts and subject not in terms and not spec.get("allow_repeated_subjects"):
+            counts = rows[subject].value_counts()
+            repeated = sorted(counts[counts > 1].index)
+            if repeated:
+                raise ValueError(
+                    f"analysis '{name}': {len(repeated)} values of '{subject}' have more than one "
+                    f"sample (for example {repeated[:3]}), and the design {settings['design']} has no "
+                    f"'{subject}' term. The model would treat samples of one subject as independent. "
+                    "Subset the analysis, add the term, or set allow_repeated_subjects: true."
+                )
+
+        if not settings["pca_group"]:
+            settings["pca_group"] = next(iter(contrasts.values()))[0] if contrasts else None
+        resolved[name] = dict(
+            settings,
+            contrasts={str(k): [str(v) for v in c] for k, c in contrasts.items()},
+            runs=rows["run"].tolist(),
+            samples=rows["sample"].tolist(),
+            subject=subject,
+        )
+    return resolved

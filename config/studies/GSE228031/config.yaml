@@ -1,13 +1,13 @@
 # GSE228031: Browne et al. 2023, heroin self-administration in male mice.
 # Basolateral amygdala and nucleus accumbens, 101 paired-end libraries.
 #
-# This file is complete for download, trimming and quantification
-# (`snakemake quant_all`). The two regions come from the same 51 mice, so one
-# DESeq2 model over all 101 samples would treat dependent samples as
-# independent. Do not run the differential expression stage from this file
-# until it defines one analysis per region.
+# The two regions come from the same 51 mice, so each region is its own
+# analysis. `all_libraries` has no model: it gives the counts and the
+# diagnostics over both regions, which shows whether every library groups
+# with its labeled region.
 
 samples: "config/samples.tsv"
+subject_column: "mouse_id"
 
 sra:
   max_size: "50g"
@@ -37,11 +37,40 @@ enrichment:
   min_size: 15
   max_size: 500
 
+# The authors' four contrasts, applied within each region.
 contrasts:
   H24_vs_S24: ["group", "H24", "S24"]
   SH_vs_SS: ["group", "SH", "SS"]
   HS_vs_SS: ["group", "HS", "SS"]
   HH_vs_SS: ["group", "HH", "SS"]
 
+analyses:
+  BLA:
+    subset: {brain_region: "BLA"}
+  NAc:
+    subset: {brain_region: "NAc"}
+  all_libraries:
+    contrasts: {}
+    design: "~ 1"
+    pca_group: "brain_region"
+
 annotation:
-  enabled: false
+  enabled: true
+  species: "Mus musculus"
+  orthologs: true
+  require: ["DEG"]
+  overlap_reference: "DEG"
+  axes:
+    - name: DEG
+      type: deseq2
+      alpha: 0.05
+    - name: HUB
+      type: wgcna
+  wgcna:
+    min_samples: 15
+    n_top_genes: 5000
+    min_module_size: 30
+    power: "auto"
+    scale_free_r2: 0.8
+    module_alpha: 0.05
+    kme_threshold: 0.8

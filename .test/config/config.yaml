@@ -1,7 +1,8 @@
-# Minimal configuration used only for CI lint + dry-run.
-# Includes a mixed paired/single-end sample sheet so both rule branches
-# are exercised in the DAG.
-samples: ".test/samples.tsv"
+# Configuration for the lint and dry-run checks. The checks run with
+# `--directory .test`, so this file is the only configuration they read.
+# The sample sheet mixes paired-end and single-end runs so the plan holds
+# both rule branches.
+samples: "config/samples.tsv"
 
 sra:
   max_size: "50g"
@@ -28,3 +29,9 @@ deseq2:
 
 contrasts:
   treated_vs_control: ["condition", "treated", "control"]
+
+enrichment:
+  species: "Homo sapiens"
+
+annotation:
+  enabled: false

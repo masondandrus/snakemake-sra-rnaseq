@@ -24,7 +24,7 @@ consumes N of them without knowing what any of them are.
 You can declare the same type more than once. Two brain regions is two `eqtl`
 axes; a differential ATAC list and a CUT&RUN target list is two `file` axes.
 
-Output is `results/convergence/{contrast}.convergence.tsv`: one row per gene
+Output is `results/{analysis}/convergence/{contrast}.convergence.tsv`: one row per gene
 with `n_evidence`, an `evidence` string like `DEG|eQTL|GWAS`, the supporting
 statistics from every axis, and per-axis flags showing which hits required an
 ortholog mapping. Plus an UpSet plot of how the sets intersect.
@@ -63,16 +63,16 @@ the remaining axes and reports how many were available.
 This is deliberate. Modules estimated from six samples look exactly as
 plausible as real ones and reproduce nothing.
 
-The network is built once from all samples. For each contrast, every module
+The network is built once per analysis, from all of its samples. For each contrast, every module
 eigengene is then regressed on the DESeq2 design formula, and the coefficient
 for the contrast's numerator against its denominator is tested. P-values are
 corrected across modules (Benjamini-Hochberg). A gene enters the hub axis if
 its module passes `annotation.wgcna.module_alpha` and its kME reaches
-`annotation.wgcna.kme_threshold`. `results/wgcna/{contrast}.{axis}.module_trait.tsv`
+`annotation.wgcna.kme_threshold`. `results/{analysis}/wgcna/{contrast}.{axis}.module_trait.tsv`
 holds the estimate, p-value and adjusted p-value of every module.
 
 The soft-threshold power is the lowest power whose scale-free fit reaches
-`annotation.wgcna.scale_free_r2`. `results/wgcna/soft_threshold.tsv` holds the
+`annotation.wgcna.scale_free_r2`. `results/{analysis}/wgcna/soft_threshold.tsv` holds the
 fit at every power tried. When no power passes, the rule takes the value that
 the WGCNA FAQ gives for a signed network at that number of samples, and the
 provenance file says so.

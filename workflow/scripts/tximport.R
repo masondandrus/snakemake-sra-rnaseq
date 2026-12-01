@@ -14,6 +14,9 @@ suppressPackageStartupMessages({
 })
 
 samples <- read.delim(snakemake@input[["samples"]], stringsAsFactors = FALSE)
+runs <- unlist(snakemake@params[["runs"]])
+stopifnot(all(runs %in% samples$run))
+samples <- samples[match(runs, samples$run), , drop = FALSE]
 quants <- snakemake@input[["quants"]]
 
 # Order the quant files to match the sample sheet rather than trusting glob order.

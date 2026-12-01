@@ -38,6 +38,34 @@ contrasts:
   cocaine_vs_saline: ["condition", "cocaine", "saline"]
 
 # ---------------------------------------------------------------------------
+# Analyses (optional).
+#
+# Without this block the workflow runs one analysis, "main", over every row of
+# the sample sheet, with the `deseq2` and `contrasts` blocks above. Outputs go
+# under results/main/.
+#
+# With it, each entry is its own analysis under results/<name>/. An entry
+# takes a subset of the sample sheet and may override `design`, `contrasts`,
+# `min_count`, `min_samples`, `alpha`, `lfc_shrink` and `pca_group`. Download,
+# trimming and quantification run once and every analysis shares them. An
+# entry with `contrasts: {}` gets counts and diagnostics and no model.
+#
+# analyses:
+#   amygdala:
+#     subset: {brain_region: "BLA"}
+#     exclude: ["BLA_S24_m35"]          # sample names
+#   accumbens:
+#     subset: {brain_region: "NAc"}
+#     design: "~ batch + group"
+#
+# Name the column that identifies the animal or donor, and the workflow stops
+# when an analysis with contrasts holds two samples of one subject and its
+# design has no term for that column.
+#
+# subject_column: "mouse_id"
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
 # Multi-evidence convergence.
 #
 # Each entry in `axes` becomes one line of evidence. Types:

@@ -74,8 +74,18 @@ faq_power <- function(n_samples) {
   if (n_samples < 20) 18 else if (n_samples < 30) 16 else if (n_samples < 40) 14 else 12
 }
 
-sft <- pickSoftThreshold(datExpr, powerVector = c(1:10, seq(12, 30, 2)),
-                         networkType = "signed", RsquaredCut = r2_cut, verbose = 0)
+pick <- function() {
+  pickSoftThreshold(datExpr, powerVector = c(1:10, seq(12, 30, 2)),
+                    networkType = "signed", RsquaredCut = r2_cut, verbose = 0)
+}
+# A lost worker process makes pickSoftThreshold stop with an unrelated
+# message, so a failure with several threads gets one more try with one.
+sft <- tryCatch(pick(), error = function(e) {
+  cat("pickSoftThreshold failed with", snakemake@threads, "threads:", conditionMessage(e), "\n")
+  cat("retrying with one thread\n")
+  disableWGCNAThreads()
+  pick()
+})
 write_tsv(sft$fitIndices, snakemake@output[["soft_threshold"]])
 
 if (identical(soft_power, "auto") || is.null(soft_power)) {
