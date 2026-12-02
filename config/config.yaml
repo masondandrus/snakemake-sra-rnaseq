@@ -31,6 +31,10 @@ deseq2:
   # smaller group's size, counted over the samples of both groups, reaches
   # min_count. 0 turns the rule off. See docs/analyses.md.
   contrast_detection: 0.75
+  # Refit the model this many times with the contrast factors shuffled among
+  # the samples, and report how many genes each refit gives. 0 turns it off.
+  # See docs/analyses.md.
+  label_shuffles: 0
 
 enrichment:
   # msigdbr species name, e.g. "Mus musculus" or "Homo sapiens"

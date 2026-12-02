@@ -190,7 +190,7 @@ def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict
             "males": {"subset": {"sex": ["M"]}, "min_samples": 2, "exclude": ["ctl_00"],
                       "design": "~ module_b + condition"},
             "everyone": {"contrasts": {}, "design": "~ 1", "pca_group": "sex"},
-            "with_score": {"design": "~ module_b + condition"},
+            "with_score": {"design": "~ module_b + condition", "label_shuffles": 3},
         }
     with open(workdir / "config" / "config.yaml", "w") as fh:
         yaml.safe_dump(config, fh, sort_keys=False)

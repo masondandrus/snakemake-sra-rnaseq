@@ -8,7 +8,7 @@ import re
 
 RESERVED_NAMES = {"salmon", "qc", "fastq", "trimmed", "scratch"}
 SETTINGS = ("design", "min_count", "min_samples", "alpha", "lfc_shrink", "pca_group",
-            "contrast_detection")
+            "contrast_detection", "label_shuffles")
 DEFAULT_CONTRAST_DETECTION = 0.75
 METRIC_COLUMNS = (
     "read_pairs", "kept_fraction", "q30_rate", "duplication_rate", "insert_size_peak",
@@ -90,6 +90,16 @@ def resolve_analyses(config, samples):
             settings["contrast_detection"] = DEFAULT_CONTRAST_DETECTION
         if not 0 <= float(settings["contrast_detection"]) <= 1:
             raise ValueError(f"analysis '{name}': contrast_detection must lie between 0 and 1")
+
+        shuffles = settings["label_shuffles"] or 0
+        if isinstance(shuffles, bool) or not isinstance(shuffles, int) or shuffles < 0:
+            raise ValueError(f"analysis '{name}': label_shuffles must be a whole number, 0 or more")
+        if shuffles and subject and subject in terms:
+            raise ValueError(
+                f"analysis '{name}': label_shuffles is set and the design holds the subject term "
+                f"'{subject}'. Shuffling within subjects is not implemented; set label_shuffles: 0."
+            )
+        settings["label_shuffles"] = shuffles if contrasts else 0
 
         for label, contrast in contrasts.items():
             if not isinstance(contrast, list) or len(contrast) != 3:

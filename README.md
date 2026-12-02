@@ -7,6 +7,9 @@ What it checks, beyond running the tools:
 - **The design, before any job runs.** A model that would treat two samples of one animal as independent stops the workflow, as does a contrast level with no samples or a design term that does not exist.
 - **Technical and tissue structure.** Each analysis regresses its leading principal components on every sample-sheet column, every library metric, and every marker-gene panel the configuration declares, so a batch or a dissection difference is named instead of left for the reader to find.
 - **Genes the test cannot handle.** A gene absent from every sample of one group, or present in too few samples of a contrast, is left out of that contrast's test and keeps its row with the reason.
+- **Results that rest on one library.** Each results table gives Cook's distance per contrast and the largest share of a gene's counts held by one library, and flags a gene above DESeq2's threshold.
+- **The dataset's own background.** On request the workflow refits each model with shuffled labels and reports how many genes those refits give, so a short gene list can be compared with what chance produces in the same data.
+- **Co-expression without the covariates.** The network is built after the design's covariates are removed from the expression values, so modules do not rebuild a batch or a tissue signal.
 - **Every gene accounted for.** Results tables hold every modeled gene with a status for each missing adjusted p-value, and evidence axes distinguish "negative" from "could not be evaluated".
 
 On a published 101-library study this found a tissue-composition confound that accounts for all 84 genes of one contrast ([case study](#case-study-heroin-self-administration-in-two-brain-regions-gse228031)).

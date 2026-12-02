@@ -194,3 +194,41 @@ report state how many genes at the chosen adjusted p-value carry the flag, and
 the log lists them. In GSE228031 the flag marks two of the 13 genes of the
 adjusted models, the same two that inspection of single libraries had found
 (`docs/studies/GSE228031.md`).
+
+## Shuffled labels
+
+`deseq2.label_shuffles: N` (or the same key inside one analysis) refits the
+model N times. Each refit permutes the contrast factors together among the
+samples of the analysis and leaves every other column, including the
+covariates of the design, with its sample. Shuffle i uses seed i, so a rerun
+gives the same tables. Each refit applies the detection rules and the
+analysis alpha, exactly as the real fit does.
+
+`results/{analysis}/deseq2/label_shuffle.tsv` holds one row per refit and
+contrast: genes tested, genes at the adjusted p-value threshold, how many of
+those carry the Cook's distance flag, and the share of p-values below 0.05.
+`label_shuffle_summary.tsv` holds one row per contrast and one for their sum:
+
+| Column | Content |
+|---|---|
+| `hits_real` | genes under the real labels |
+| `shuffles` | refits that could be fitted |
+| `shuffles_with_any_hit` | refits with at least one gene |
+| `shuffles_with_at_least_real` | refits with at least as many genes as the real labels |
+| `median_hits_shuffled`, `max_hits_shuffled` | the middle and the largest shuffled count |
+
+The HTML report of each contrast prints the summary.
+
+How to read it. A method that controls the false discovery rate should give
+any gene at all in about 5% of refits. A dataset with strong unmodeled
+structure gives more, because a shuffle that happens to align with that
+structure produces a long list. The summary therefore shows how many genes
+the real labels must give before the result stands above the dataset's own
+background. The rule does not change any p-value.
+
+Limits. A shuffle that makes the design matrix rank-deficient is recorded
+with its error message and left out of the summary. The workflow stops when
+`label_shuffles` is set for a design that holds the subject term, because
+shuffling within subjects is not implemented. With N refits, the smallest
+share the summary can show is 1 in N.
+

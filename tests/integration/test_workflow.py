@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-RULES = ["library_metrics", "marker_scores", "tximport", "deseq2_init", "deseq2_results", "wgcna",
+RULES = ["library_metrics", "marker_scores", "tximport", "deseq2_init", "deseq2_results", "label_shuffle", "wgcna",
          "axis_deseq2", "axis_wgcna", "axis_file", "convergence"]
 
 
@@ -190,7 +190,8 @@ def by_sex(tmp_path_factory):
     workdir = tmp_path_factory.mktemp("analyses_by_sex")
     targets = [f"results/{a}/deseq2/treated_vs_control.results.tsv" for a in ("females", "males", "with_score")]
     targets += ["results/everyone/deseq2/pc_associations.tsv", "results/qc/library_metrics.tsv",
-                "results/with_score/wgcna/modules.tsv"]
+                "results/with_score/wgcna/modules.tsv",
+                "results/with_score/deseq2/label_shuffle_summary.tsv"]
     run(workdir, ["--analyses-by-sex"], [], targets)
     return workdir
 
@@ -305,3 +306,16 @@ def test_the_network_leaves_out_a_covariate_of_the_design(by_sex, large):
     kept = pd.read_csv(large / "results/main/wgcna/modules.tsv", sep="\t")
     kept_b = kept[block(kept["gene_id"]).between(80, 159)]
     assert kept_b["module"].value_counts(normalize=True).iloc[0] > 0.9
+
+
+def test_shuffled_labels_are_refitted_and_compared(by_sex, large):
+    table = pd.read_csv(by_sex / "results/with_score/deseq2/label_shuffle.tsv", sep="\t")
+    assert list(table["labels"]) == ["real", "shuffle1", "shuffle2", "shuffle3"]
+    assert table["note"].isna().all()
+    real_table = results(by_sex, analysis="with_score")
+    assert table.loc[0, "hits"] == (real_table["padj"] < 0.05).sum()
+    summary = pd.read_csv(by_sex / "results/with_score/deseq2/label_shuffle_summary.tsv", sep="\t")
+    assert list(summary["contrast"]) == ["treated_vs_control", "all"]
+    assert (summary["shuffles"] == 3).all()
+    assert (summary["max_hits_shuffled"] < summary["hits_real"]).all()
+    assert not (large / "results/main/deseq2/label_shuffle_summary.tsv").exists()

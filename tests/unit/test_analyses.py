@@ -88,3 +88,24 @@ def test_a_marker_panel_may_appear_in_the_design_and_must_not_shadow_a_column():
 def test_a_library_metric_may_appear_in_the_design():
     config = dict(BASE, analyses={"a": {"design": "~ insert_size_peak + group"}})
     assert resolve_analyses(config, sheet())["a"]["design"] == "~ insert_size_peak + group"
+
+
+def test_label_shuffles_default_to_zero_and_are_checked():
+    assert resolve_analyses(BASE, sheet())["main"]["label_shuffles"] == 0
+    config = dict(BASE, deseq2=dict(BASE["deseq2"], label_shuffles=5),
+                  analyses={"a": {"subset": {"region": "BLA"}},
+                            "b": {"subset": {"region": "NAc"}, "label_shuffles": 2},
+                            "c": {"contrasts": {}, "design": "~ 1"}})
+    resolved = resolve_analyses(config, sheet())
+    assert [resolved[name]["label_shuffles"] for name in "abc"] == [5, 2, 0]
+    for bad in (-1, 2.5, "many", True):
+        with pytest.raises(ValueError, match="label_shuffles"):
+            resolve_analyses(dict(BASE, analyses={"a": {"label_shuffles": bad}}), sheet())
+
+
+def test_label_shuffles_stop_for_a_design_with_the_subject_term():
+    config = dict(BASE, subject_column="mouse",
+                  deseq2=dict(BASE["deseq2"], design="~ mouse + region", label_shuffles=3),
+                  contrasts={"r": ["region", "BLA", "NAc"]})
+    with pytest.raises(ValueError, match="within subjects"):
+        resolve_analyses(config, sheet())

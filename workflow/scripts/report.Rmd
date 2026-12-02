@@ -53,6 +53,22 @@ if (n_sig < 50) {
 }
 ```
 
+```{r shuffles, results='asis'}
+shuffle_file <- unlist(snakemake@input[["shuffles"]])
+if (length(shuffle_file)) {
+  shuffles <- read.delim(shuffle_file, stringsAsFactors = FALSE)
+  row <- shuffles[shuffles$contrast == snakemake@wildcards[["contrast"]], ]
+  cat("\n## Shuffled labels\n\n")
+  cat("The model was refitted", row$shuffles, "times with the contrast factors shuffled among the samples.",
+      "The real labels give", row$hits_real, "genes at padj <", alpha, "in this contrast.",
+      "Shuffled labels gave at least that many in", row$shuffles_with_at_least_real, "of", row$shuffles,
+      "refits (median", row$median_hits_shuffled, ", largest", paste0(row$max_hits_shuffled, ")."),
+      "The row `all` sums the contrasts of the analysis.\n\n")
+  print(knitr::kable(shuffles))
+  cat("\n")
+}
+```
+
 ## Sample-level diagnostics
 
 ### Principal components
