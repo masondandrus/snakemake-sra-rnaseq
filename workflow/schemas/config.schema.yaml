@@ -1,0 +1,169 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+description: Configuration of the workflow. A key that is not listed here stops the run, so a misspelled setting cannot be ignored silently.
+type: object
+additionalProperties: false
+required: [samples, sra, reference, fastp, salmon, deseq2]
+
+$defs:
+  contrast:
+    description: "[factor, numerator, denominator]"
+    type: array
+    items: {type: string, minLength: 1}
+    minItems: 3
+    maxItems: 3
+  contrasts:
+    type: object
+    additionalProperties: {$ref: "#/$defs/contrast"}
+  model_settings:
+    design: {type: string, pattern: "^\\s*~"}
+    min_count: {type: integer, minimum: 0}
+    min_samples: {type: integer, minimum: 1}
+    alpha: {type: number, exclusiveMinimum: 0, exclusiveMaximum: 1}
+    lfc_shrink: {enum: [apeglm, ashr, normal, none]}
+    pca_group: {type: string}
+    contrast_detection: {type: number, minimum: 0, maximum: 1}
+    label_shuffles: {type: integer, minimum: 0}
+
+properties:
+  samples:
+    description: Path of the sample sheet, one row per run.
+    type: string
+
+  sra:
+    type: object
+    additionalProperties: false
+    required: [max_size]
+    properties:
+      max_size: {type: string}
+
+  reference:
+    type: object
+    additionalProperties: false
+    required: [transcriptome_url, genome_url]
+    properties:
+      transcriptome_url: {type: string, pattern: "^(https?|ftp|file)://"}
+      genome_url: {type: string, pattern: "^(https?|ftp|file)://"}
+
+  fastp:
+    type: object
+    additionalProperties: false
+    required: [extra]
+    properties:
+      extra: {type: string}
+
+  salmon:
+    type: object
+    additionalProperties: false
+    required: [kmer, libtype, extra]
+    properties:
+      kmer: {type: integer, minimum: 15, maximum: 31}
+      libtype: {type: string}
+      extra: {type: string}
+
+  deseq2:
+    type: object
+    additionalProperties: false
+    required: [design]
+    properties:
+      design: {$ref: "#/$defs/model_settings/design"}
+      min_count: {$ref: "#/$defs/model_settings/min_count"}
+      min_samples: {$ref: "#/$defs/model_settings/min_samples"}
+      alpha: {$ref: "#/$defs/model_settings/alpha"}
+      lfc_shrink: {$ref: "#/$defs/model_settings/lfc_shrink"}
+      pca_group: {$ref: "#/$defs/model_settings/pca_group"}
+      contrast_detection: {$ref: "#/$defs/model_settings/contrast_detection"}
+      label_shuffles: {$ref: "#/$defs/model_settings/label_shuffles"}
+
+  enrichment:
+    type: object
+    additionalProperties: false
+    properties:
+      species: {type: string}
+      min_size: {type: integer, minimum: 1}
+      max_size: {type: integer, minimum: 1}
+
+  contrasts: {$ref: "#/$defs/contrasts"}
+
+  subject_column: {type: string}
+
+  marker_panels:
+    type: object
+    additionalProperties:
+      type: array
+      items: {type: string, minLength: 1}
+      minItems: 2
+
+  analyses:
+    type: object
+    minProperties: 1
+    additionalProperties:
+      type: [object, "null"]
+      additionalProperties: false
+      properties:
+        subset:
+          type: object
+          additionalProperties:
+            oneOf:
+              - {type: [string, number]}
+              - {type: array, items: {type: [string, number]}, minItems: 1}
+        exclude:
+          type: array
+          items: {type: string}
+        allow_repeated_subjects: {type: boolean}
+        contrasts: {$ref: "#/$defs/contrasts"}
+        design: {$ref: "#/$defs/model_settings/design"}
+        min_count: {$ref: "#/$defs/model_settings/min_count"}
+        min_samples: {$ref: "#/$defs/model_settings/min_samples"}
+        alpha: {$ref: "#/$defs/model_settings/alpha"}
+        lfc_shrink: {$ref: "#/$defs/model_settings/lfc_shrink"}
+        pca_group: {$ref: "#/$defs/model_settings/pca_group"}
+        contrast_detection: {$ref: "#/$defs/model_settings/contrast_detection"}
+        label_shuffles: {$ref: "#/$defs/model_settings/label_shuffles"}
+
+  annotation:
+    type: object
+    additionalProperties: false
+    properties:
+      enabled: {type: boolean}
+      species: {type: string}
+      orthologs: {type: boolean}
+      require:
+        type: array
+        items: {type: string}
+      overlap_reference: {type: string}
+      axes:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [name, type]
+          properties:
+            name: {type: string, pattern: "^[A-Za-z][A-Za-z0-9_]*$"}
+            type: {enum: [deseq2, wgcna, eqtl, gwas, file]}
+            species: {type: string}
+            alpha: {type: number, exclusiveMinimum: 0, exclusiveMaximum: 1}
+            source: {enum: [gtex, ratgtex, file]}
+            region: {type: string}
+            qval: {type: number, exclusiveMinimum: 0, maximum: 1}
+            url: {type: [string, "null"]}
+            traits:
+              type: array
+              items: {type: string}
+              minItems: 1
+            pvalue: {type: number, exclusiveMinimum: 0, maximum: 1}
+            path: {type: string}
+      wgcna:
+        type: object
+        additionalProperties: false
+        properties:
+          min_samples: {type: integer, minimum: 4}
+          remove_covariates: {type: boolean}
+          n_top_genes: {type: integer, minimum: 100}
+          min_module_size: {type: integer, minimum: 5}
+          power:
+            oneOf:
+              - {const: auto}
+              - {type: integer, minimum: 1, maximum: 30}
+          scale_free_r2: {type: number, exclusiveMinimum: 0, maximum: 1}
+          module_alpha: {type: number, exclusiveMinimum: 0, exclusiveMaximum: 1}
+          kme_threshold: {type: number, minimum: 0, maximum: 1}

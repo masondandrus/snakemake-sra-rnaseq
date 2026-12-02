@@ -1,3 +1,6 @@
+# The workflow checks this file against workflow/schemas/config.schema.yaml
+# before it plans any job. A key that the schema does not list stops the run.
+#
 # GSE42805 — chronic cocaine vs saline, mouse nucleus accumbens
 # Feng et al. (2014) Genome Biology. 3 v 3, 101 bp single-end.
 samples: "config/samples.tsv"
@@ -54,7 +57,8 @@ contrasts:
 #
 # With it, each entry is its own analysis under results/<name>/. An entry
 # takes a subset of the sample sheet and may override `design`, `contrasts`,
-# `min_count`, `min_samples`, `alpha`, `lfc_shrink` and `pca_group`. Download,
+# `min_count`, `min_samples`, `alpha`, `lfc_shrink`, `pca_group`,
+# `contrast_detection` and `label_shuffles`. Download,
 # trimming and quantification run once and every analysis shares them. An
 # entry with `contrasts: {}` gets counts and diagnostics and no model.
 #

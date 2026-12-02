@@ -4,6 +4,7 @@ A Snakemake workflow that takes a public Sequence Read Archive (SRA) study from 
 
 What it checks, beyond running the tools:
 
+- **The configuration and the sample sheet, before any job runs.** Both are validated against schemas. A misspelled setting stops the run with its name in the message, where it would otherwise be ignored and the default used.
 - **The design, before any job runs.** A model that would treat two samples of one animal as independent stops the workflow, as does a contrast level with no samples or a design term that does not exist.
 - **Technical and tissue structure.** Each analysis regresses its leading principal components on every sample-sheet column, every library metric, and every marker-gene panel the configuration declares, so a batch or a dissection difference is named instead of left for the reader to find.
 - **Genes the test cannot handle.** A gene absent from every sample of one group, or present in too few samples of a contrast, is left out of that contrast's test and keeps its row with the reason.
@@ -261,6 +262,7 @@ config/
   samples.tsv            one row per SRA run
 workflow/
   Snakefile              targets
+  schemas/               the allowed configuration keys and sample-sheet columns
   lib/analyses.py        resolves and checks the analyses a configuration declares
   rules/                 download, qc, quant, de
   envs/                  conda environments, one per toolchain
@@ -268,7 +270,7 @@ workflow/
                          fetch_sra_metadata.py, curate_samples.py
 resources/
   sra_metadata.sql       BigQuery sample-sheet query + attribute audit query
-.github/workflows/ci.yml lint + dry-run on every push
+.github/workflows/ci.yml unit tests, validation tests, lint and dry run under Snakemake 8 and 9
 ```
 
 ## Configuration
@@ -285,6 +287,10 @@ resources/
 | `subject_column` | Optional. Column that identifies the animal or donor; guards against a model over repeated subjects. |
 | `marker_panels` | Optional. Gene-symbol lists that mark a tissue or cell type. Each analysis scores its samples on each panel; a design may name a panel. |
 | `deseq2.contrast_detection` | Fraction of the smaller group's size that must reach `min_count`, counted over both groups of a contrast, for a gene to enter that contrast's test. Default 0.75. |
+| `deseq2.label_shuffles` | Number of refits with shuffled labels per analysis. Default 0. |
+| `annotation.wgcna.remove_covariates` | Remove design terms that no contrast uses before the network is built. Default true. |
+
+The workflow validates this file against `workflow/schemas/config.schema.yaml`, and each row of the sample sheet against `workflow/schemas/samples.schema.yaml`, before it plans a job. The sample sheet needs the columns `run`, `sample` and `library_layout`; every other column is free. A run that appears twice stops the workflow.
 
 Non-human studies need the transcriptome and genome URLs changed. `tx2gene.py` parses GENCODE-style pipe-delimited FASTA headers; an Ensembl FASTA needs a GTF-derived map instead.
 
@@ -298,12 +304,12 @@ Rules declare `threads` and `mem_mb`. The salmon index build is the memory ceili
 
 ## Testing
 
-CI runs `snakemake --lint` and a full dry run in the `.test` working directory, a static check of the Python scripts, and the Python unit tests on every push. `.test` holds its own configuration, so the checks read nothing from `config/config.yaml`. Run the same checks locally:
+CI runs `snakemake --lint` and a full dry run in the `.test` working directory, a static check of the Python scripts, the Python unit tests, and the validation tests on every push, under Snakemake 8 and Snakemake 9. `.test` holds its own configuration, so the checks read nothing from `config/config.yaml`. Run the same checks locally:
 
 ```bash
 snakemake --lint --directory .test
 snakemake -n --directory .test
-python -m pytest tests/unit
+python -m pytest tests/unit tests/integration/test_validation.py
 ```
 
 Two further layers need R with DESeq2, tximport and WGCNA, and CI does not run them yet:
