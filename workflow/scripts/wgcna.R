@@ -5,6 +5,10 @@
 # contrast. The association between modules and a contrast is fitted per
 # contrast in axis_internal.R, with the DESeq2 design.
 #
+# Design terms that no contrast uses (a marker score, a library metric, a
+# batch) are removed from the expression values first, so the modules do not
+# rebuild a covariate that the model already accounts for.
+#
 # Below `min_samples` the script writes empty tables, records skipped = TRUE
 # with the reason, and exits 0.
 
@@ -19,8 +23,15 @@ suppressPackageStartupMessages({
   library(jsonlite)
 })
 
+source(file.path(snakemake@scriptdir, "lib", "remove_terms.R"))
+
 options(stringsAsFactors = FALSE)
-enableWGCNAThreads(nThreads = as.integer(snakemake@threads))
+# enableWGCNAThreads stops when it is given fewer than two threads.
+if (snakemake@threads >= 2) {
+  enableWGCNAThreads(nThreads = as.integer(snakemake@threads))
+} else {
+  disableWGCNAThreads()
+}
 
 vsd         <- readRDS(snakemake@input[["vst"]])
 min_samples <- as.integer(snakemake@params[["min_samples"]])
@@ -28,6 +39,9 @@ n_top       <- as.integer(snakemake@params[["n_top_genes"]])
 min_mod     <- as.integer(snakemake@params[["min_module_size"]])
 r2_cut      <- as.numeric(snakemake@params[["scale_free_r2"]])
 soft_power  <- snakemake@params[["power"]]
+design      <- as.formula(snakemake@params[["design"]])
+protected   <- unlist(snakemake@params[["factors"]])
+removed     <- if (isTRUE(snakemake@params[["remove_covariates"]])) removed_terms(design, protected) else character()
 
 n <- ncol(vsd)
 cat("samples:", n, " minimum for WGCNA:", min_samples, "\n")
@@ -48,13 +62,20 @@ if (n < min_samples) {
   text(0.5, 0.40, reason, cex = 0.9)
   dev.off()
   write_json(list(skipped = TRUE, reason = reason, n_samples = n,
-                  min_samples = min_samples, generated_utc = utc_now()),
+                  min_samples = min_samples, removed_terms = I(character()),
+                  generated_utc = utc_now()),
              snakemake@output[["provenance"]], auto_unbox = TRUE, pretty = TRUE)
   sessionInfo()
   quit(save = "no", status = 0)
 }
 
 mat <- assay(vsd)
+if (length(removed)) {
+  cat("design terms removed before the network:", paste(removed, collapse = ", "), "\n")
+  mat <- remove_terms(mat, as.data.frame(colData(vsd)), design, protected)
+} else {
+  cat("design terms removed before the network: none\n")
+}
 vars <- apply(mat, 1, var)
 keep <- head(order(vars, decreasing = TRUE), min(n_top, nrow(mat)))
 datExpr <- t(mat[keep, ])
@@ -130,6 +151,7 @@ dev.off()
 
 write_json(
   list(skipped = FALSE, n_samples = nrow(datExpr), n_genes = ncol(datExpr),
+       removed_terms = I(removed),
        network_type = "signed", soft_power = power, soft_power_source = power_source,
        scale_free_r2_cut = r2_cut,
        n_modules = length(setdiff(unique(net$colors), "grey")),
