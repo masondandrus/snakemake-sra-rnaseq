@@ -29,13 +29,13 @@ def r_ready():
 pytestmark = pytest.mark.skipif(not r_ready(), reason="R with DESeq2, tximport and WGCNA not found")
 
 
-def run(workdir, fixture_args, contrasts, targets=None):
+def run(workdir, fixture_args, contrasts, targets=None, cores=2):
     subprocess.run([sys.executable, str(REPO / "tests/fixtures/make_fixture.py"),
                     "--out", str(workdir), *fixture_args], check=True, capture_output=True)
     targets = targets or [f"results/main/convergence/{c}.convergence.tsv" for c in contrasts]
     done = subprocess.run(
         [sys.executable, "-m", "snakemake", "-s", str(REPO / "workflow/Snakefile"),
-         "--directory", str(workdir), "--cores", "2", "--allowed-rules", *RULES, "--", *targets],
+         "--directory", str(workdir), "--cores", str(cores), "--allowed-rules", *RULES, "--", *targets],
         capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-3000:]
 
@@ -60,7 +60,7 @@ def large(tmp_path_factory):
 @pytest.fixture(scope="module")
 def small(tmp_path_factory):
     workdir = tmp_path_factory.mktemp("three_per_group")
-    run(workdir, ["--n-per-group", "3"], ["treated_vs_control"])
+    run(workdir, ["--n-per-group", "3"], ["treated_vs_control"], cores=1)
     return workdir
 
 
@@ -189,7 +189,8 @@ def test_axis_states_and_counts_in_the_table(large, small):
 def by_sex(tmp_path_factory):
     workdir = tmp_path_factory.mktemp("analyses_by_sex")
     targets = [f"results/{a}/deseq2/treated_vs_control.results.tsv" for a in ("females", "males", "with_score")]
-    targets += ["results/everyone/deseq2/pc_associations.tsv", "results/qc/library_metrics.tsv"]
+    targets += ["results/everyone/deseq2/pc_associations.tsv", "results/qc/library_metrics.tsv",
+                "results/with_score/wgcna/modules.tsv"]
     run(workdir, ["--analyses-by-sex"], [], targets)
     return workdir
 
@@ -290,3 +291,17 @@ def test_a_gene_carried_by_one_library_is_flagged(by_sex, large):
     assert few["top_sample_share"] > 0.8 and few["max_cooks_sample"] == "trt_08"
     factors_only = results(large).set_index("gene_id").loc["ENSMUSG00000000312"]
     assert factors_only["padj_status"] == "count_outlier" and factors_only["cooks_outlier"]
+
+
+def test_the_network_leaves_out_a_covariate_of_the_design(by_sex, large):
+    provenance = json.loads((by_sex / "results/with_score/wgcna/provenance.json").read_text())
+    assert provenance["removed_terms"] == ["module_b"]
+    modules = pd.read_csv(by_sex / "results/with_score/wgcna/modules.tsv", sep="\t")
+    module_b = modules[block(modules["gene_id"]).between(80, 159)]
+    assert len(module_b) > 60
+    assert module_b["module"].value_counts(normalize=True).iloc[0] < 0.7
+    unadjusted = json.loads((large / "results/main/wgcna/provenance.json").read_text())
+    assert unadjusted["removed_terms"] == []
+    kept = pd.read_csv(large / "results/main/wgcna/modules.tsv", sep="\t")
+    kept_b = kept[block(kept["gene_id"]).between(80, 159)]
+    assert kept_b["module"].value_counts(normalize=True).iloc[0] > 0.9

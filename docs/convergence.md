@@ -71,6 +71,16 @@ its module passes `annotation.wgcna.module_alpha` and its kME reaches
 `annotation.wgcna.kme_threshold`. `results/{analysis}/wgcna/{contrast}.{axis}.module_trait.tsv`
 holds the estimate, p-value and adjusted p-value of every module.
 
+Before the network is built, the rule removes from the expression values
+every design term that no contrast uses: a marker score, a library metric, a
+batch. It fits the full design to each gene and subtracts the fitted
+contribution of those terms, which gives the same values as
+`limma::removeBatchEffect` with the contrast factors as its design. The gene
+selection by variance comes after the removal. Without this step the largest
+modules rebuild the covariate that the model already holds. The provenance
+file lists the removed terms. `annotation.wgcna.remove_covariates: false`
+turns the step off.
+
 The soft-threshold power is the lowest power whose scale-free fit reaches
 `annotation.wgcna.scale_free_r2`. `results/{analysis}/wgcna/soft_threshold.tsv` holds the
 fit at every power tried. When no power passes, the rule takes the value that

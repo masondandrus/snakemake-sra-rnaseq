@@ -73,7 +73,8 @@ rule axis_wgcna:
 
 
 rule wgcna:
-    """Co-expression modules, eigengenes and kME, built once per analysis from all of its samples.
+    """Co-expression modules, eigengenes and kME, built once per analysis from all of its samples,
+    after design terms that no contrast uses are removed from the expression values.
     Below wgcna.min_samples the rule writes empty tables and records why."""
     input:
         vst="results/{analysis}/deseq2/vst.rds",
@@ -91,6 +92,9 @@ rule wgcna:
         min_module_size=WGCNA_OPTS.get("min_module_size", 30),
         scale_free_r2=WGCNA_OPTS.get("scale_free_r2", 0.8),
         power=WGCNA_OPTS.get("power", "auto"),
+        remove_covariates=WGCNA_OPTS.get("remove_covariates", True),
+        design=analysis_value("design"),
+        factors=lambda w: sorted({c[0] for c in ANALYSES[w.analysis]["contrasts"].values()}),
     conda:
         "../envs/annotate.yaml"
     threads: 8

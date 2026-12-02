@@ -144,6 +144,9 @@ annotation:
     # WGCNA is unreliable below ~15 samples. Under this the rule writes empty
     # tables and convergence reports the axis as unavailable.
     min_samples: 15
+    # Remove design terms that no contrast uses (a marker score, a library
+    # metric, a batch) from the expression values before the network is built.
+    remove_covariates: true
     n_top_genes: 5000
     min_module_size: 30
     # "auto" takes the lowest power whose scale-free fit reaches scale_free_r2.
