@@ -61,6 +61,8 @@ rule salmon_quant_pe:
         lib="results/salmon/{run}/lib_format_counts.json",
     log:
         "logs/salmon/quant/{run}.log",
+    benchmark:
+        "benchmarks/salmon/{run}.tsv"
     params:
         libtype=config["salmon"]["libtype"],
         extra=config["salmon"]["extra"],
@@ -90,6 +92,8 @@ rule salmon_quant_se:
         lib="results/salmon/{run}/lib_format_counts.json",
     log:
         "logs/salmon/quant/{run}.log",
+    benchmark:
+        "benchmarks/salmon/{run}.tsv"
     params:
         libtype=config["salmon"]["libtype"],
         extra=config["salmon"]["extra"],
@@ -128,16 +132,21 @@ rule tx2gene:
 
 
 rule tximport:
+    """Gene-level counts for the libraries of one analysis."""
     input:
-        quants=expand("results/salmon/{run}/quant.sf", run=RUNS),
+        quants=lambda w: expand(
+            "results/salmon/{run}/quant.sf", run=ANALYSES[w.analysis]["runs"]
+        ),
         tx2gene="resources/reference/tx2gene.tsv",
         samples=config["samples"],
     output:
-        counts="results/counts/gene_counts.tsv",
-        tpm="results/counts/gene_tpm.tsv",
-        rds="results/counts/txi.rds",
+        counts="results/{analysis}/counts/gene_counts.tsv",
+        tpm="results/{analysis}/counts/gene_tpm.tsv",
+        rds="results/{analysis}/counts/txi.rds",
     log:
-        "logs/tximport.log",
+        "logs/{analysis}/tximport.log",
+    params:
+        runs=analysis_value("runs"),
     conda:
         "../envs/deseq2.yaml"
     threads: 1
@@ -145,3 +154,23 @@ rule tximport:
         mem_mb=8000,
     script:
         "../scripts/tximport.R"
+
+
+rule marker_scores:
+    """One score per sample and marker panel: the mean over the panel's genes
+    of log2(TPM + 1), standardized within the analysis."""
+    input:
+        tpm="results/{analysis}/counts/gene_tpm.tsv",
+        tx2gene="resources/reference/tx2gene.tsv",
+    output:
+        "results/{analysis}/counts/marker_scores.tsv",
+    log:
+        "logs/{analysis}/marker_scores.log",
+    params:
+        script=workflow.source_path("../scripts/marker_scores.py"),
+        panels=lambda w: json.dumps(config.get("marker_panels") or {}),
+    conda:
+        "../envs/annotate.yaml"
+    shell:
+        "python {params.script:q} --tpm {input.tpm} --tx2gene {input.tx2gene} "
+        "--panels {params.panels:q} --out {output} > {log} 2>&1"

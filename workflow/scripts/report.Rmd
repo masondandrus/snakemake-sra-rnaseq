@@ -24,6 +24,8 @@ dds      <- readRDS(snakemake@input[["dds"]])
 vsd      <- readRDS(snakemake@input[["vst"]])
 res      <- read.delim(snakemake@input[["results"]], stringsAsFactors = FALSE)
 gsea     <- read.delim(snakemake@input[["gsea"]], stringsAsFactors = FALSE)
+assoc    <- read.delim(snakemake@input[["associations"]], stringsAsFactors = FALSE)
+analysis <- snakemake@params[["analysis"]]
 contrast <- unlist(snakemake@params[["contrast"]])
 alpha    <- as.numeric(snakemake@params[["alpha"]])
 
@@ -33,11 +35,13 @@ n_sig <- sum(res$padj < alpha, na.rm = TRUE)
 
 ## Summary
 
-Contrast: **`r label`** (factor `r contrast[1]`), tested at padj < `r alpha`.
+Analysis: **`r analysis`**. Contrast: **`r label`** (factor `r contrast[1]`), tested at padj < `r alpha`.
 
 - Samples: **`r ncol(dds)`** (`r paste(table(colData(dds)[[contrast[1]]]), names(table(colData(dds)[[contrast[1]]])), collapse = ", ")`)
 - Genes retained after filtering: **`r nrow(dds)`**
 - Genes at padj < `r alpha`: **`r n_sig`**
+- Of these, genes with a Cook's distance above DESeq2's threshold in one sample: **`r if ("cooks_outlier" %in% names(res)) sum(res$cooks_outlier & !is.na(res$padj) & res$padj < alpha) else NA`**
+- Genes without an adjusted p-value: **`r sum(is.na(res$padj))`** (`r paste(names(table(res$padj_status[is.na(res$padj)])), table(res$padj_status[is.na(res$padj)]), collapse = ", ")`)
 - Median library size: **`r format(round(median(colSums(counts(dds)))), big.mark = ",")`** assigned counts
 
 ```{r caveat, results='asis'}
@@ -69,6 +73,25 @@ Separation by condition here means treatment is the dominant source of variance.
 Absence of separation does not by itself invalidate a short list of consistently
 changed genes — it means condition is not the largest axis of variation, which
 is common when between-animal or dissection variability is high.
+
+### Components against sample and library variables
+
+Each of the first five components is regressed on every sample-sheet column
+and every library metric, one at a time. The table lists the associations at
+padj < 0.05 (Benjamini-Hochberg across all pairs). A technical variable that
+explains a leading component, and that is unevenly spread over the groups of
+this contrast, can produce or hide differences between the groups.
+
+```{r assoc}
+shown <- assoc %>%
+  filter(!is.na(padj), padj < 0.05) %>%
+  mutate(r_squared = round(r_squared, 3), across(c(p, padj), ~ signif(.x, 3)))
+if (nrow(shown)) {
+  datatable(shown, options = list(pageLength = 10, scrollX = TRUE), rownames = FALSE)
+} else {
+  cat("No component is associated with any variable at padj < 0.05.")
+}
+```
 
 ### Sample-to-sample distance
 
@@ -132,7 +155,8 @@ top <- res %>%
   arrange(padj) %>%
   head(50) %>%
   mutate(across(c(baseMean, log2FoldChange, lfcSE), ~ round(.x, 3)),
-         across(c(pvalue, padj), ~ signif(.x, 3)))
+         across(c(pvalue, padj), ~ signif(.x, 3)),
+         across(any_of(c("max_cooks", "top_sample_share")), ~ round(.x, 2)))
 datatable(top, options = list(pageLength = 15, scrollX = TRUE), rownames = FALSE)
 ```
 
@@ -156,9 +180,9 @@ whose apparent effect comes from a single sample are visible immediately here.
 
 ## Gene set enrichment
 
-Rank-based GSEA over the full gene list, ranked by
-`sign(log2FC) * -log10(p)`. This uses every gene rather than only those passing
-the significance threshold, which matters when that list is short.
+Rank-based GSEA over every modeled gene that has a Wald statistic and a gene
+symbol, ranked by that statistic. The ranking includes genes without an
+adjusted p-value.
 
 ```{r gseaplot, fig.height=9}
 knitr::include_graphics(file.path(getwd(), snakemake@input[["gsea_plot"]]), rel_path = FALSE)

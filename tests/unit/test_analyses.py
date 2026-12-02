@@ -1,0 +1,90 @@
+import pandas as pd
+import pytest
+
+from analyses import resolve_analyses
+
+
+def sheet():
+    rows = []
+    for region in ("BLA", "NAc"):
+        for i in range(8):
+            rows.append({"run": f"SRR{region}{i}", "sample": f"{region}_{i}", "region": region,
+                         "mouse": str(i), "group": "drug" if i % 2 else "saline"})
+    return pd.DataFrame(rows)
+
+
+BASE = {"deseq2": {"design": "~ group", "min_count": 10, "min_samples": 3, "alpha": 0.05,
+                   "lfc_shrink": "none", "pca_group": "group"},
+        "contrasts": {"drug_vs_saline": ["group", "drug", "saline"]}}
+
+
+def test_no_analyses_block_gives_one_analysis_named_main():
+    resolved = resolve_analyses(BASE, sheet())
+    assert list(resolved) == ["main"]
+    assert len(resolved["main"]["runs"]) == 16
+    assert resolved["main"]["contrasts"] == {"drug_vs_saline": ["group", "drug", "saline"]}
+
+
+def test_each_analysis_takes_its_subset_and_inherits_settings():
+    config = dict(BASE, analyses={"BLA": {"subset": {"region": "BLA"}},
+                                  "NAc": {"subset": {"region": ["NAc"]}, "min_samples": 4,
+                                          "exclude": ["NAc_7"]}})
+    resolved = resolve_analyses(config, sheet())
+    assert resolved["BLA"]["samples"] == [f"BLA_{i}" for i in range(8)]
+    assert resolved["NAc"]["samples"] == [f"NAc_{i}" for i in range(7)]
+    assert resolved["BLA"]["min_samples"] == 3 and resolved["NAc"]["min_samples"] == 4
+    assert resolved["NAc"]["design"] == "~ group"
+
+
+def test_repeated_subjects_stop_a_model_without_a_subject_term():
+    config = dict(BASE, subject_column="mouse")
+    with pytest.raises(ValueError, match="more than one sample"):
+        resolve_analyses(config, sheet())
+    config["analyses"] = {"BLA": {"subset": {"region": "BLA"}}}
+    assert list(resolve_analyses(config, sheet())) == ["BLA"]
+    config["analyses"] = {"both": {"design": "~ mouse + region", "contrasts": {"r": ["region", "NAc", "BLA"]}}}
+    assert list(resolve_analyses(config, sheet())) == ["both"]
+
+
+def test_an_analysis_without_contrasts_is_descriptive():
+    config = dict(BASE, subject_column="mouse",
+                  analyses={"all_libraries": {"contrasts": {}, "design": "~ 1", "pca_group": "region"}})
+    resolved = resolve_analyses(config, sheet())["all_libraries"]
+    assert resolved["contrasts"] == {} and resolved["pca_group"] == "region"
+
+
+@pytest.mark.parametrize("spec, message", [
+    ({"subset": {"tissue": "BLA"}}, "not in the sample sheet"),
+    ({"subset": {"region": "VTA"}}, "selects no samples"),
+    ({"exclude": ["nobody"]}, "not in the analysis"),
+    ({"design": "~ batch + group"}, "neither sample-sheet columns"),
+    ({"contrasts": {"x": ["group", "heroin", "saline"]}}, "no sample has"),
+    ({"contrasts": {"x": ["region", "NAc", "BLA"]}}, "not in the design"),
+    ({"contrasts": {"x": ["group", "drug"]}}, "numerator, denominator"),
+])
+def test_configuration_errors_name_the_problem(spec, message):
+    with pytest.raises(ValueError, match=message):
+        resolve_analyses(dict(BASE, analyses={"a": spec}), sheet())
+
+
+def test_reserved_and_malformed_names_are_refused():
+    for name in ("salmon", "qc", "has space", "a/b"):
+        with pytest.raises(ValueError, match="not usable"):
+            resolve_analyses(dict(BASE, analyses={name: {}}), sheet())
+
+
+def test_a_marker_panel_may_appear_in_the_design_and_must_not_shadow_a_column():
+    config = dict(BASE, marker_panels={"choroid": ["Ttr", "Folr1"]},
+                  analyses={"a": {"design": "~ choroid + group"}})
+    resolved = resolve_analyses(config, sheet())["a"]
+    assert resolved["design"] == "~ choroid + group"
+    assert resolved["contrast_detection"] == 0.75
+    with pytest.raises(ValueError, match="collide"):
+        resolve_analyses(dict(BASE, marker_panels={"region": ["Ttr", "Folr1"]}), sheet())
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        resolve_analyses(dict(BASE, analyses={"a": {"contrast_detection": 3}}), sheet())
+
+
+def test_a_library_metric_may_appear_in_the_design():
+    config = dict(BASE, analyses={"a": {"design": "~ insert_size_peak + group"}})
+    assert resolve_analyses(config, sheet())["a"]["design"] == "~ insert_size_peak + group"

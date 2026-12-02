@@ -1,0 +1,96 @@
+# GSE228031: Browne et al. 2023, heroin self-administration in male mice.
+# Basolateral amygdala and nucleus accumbens, 101 paired-end libraries.
+#
+# The two regions come from the same 51 mice, so each region is its own
+# analysis. `all_libraries` has no model: it gives the counts and the
+# diagnostics over both regions, which shows whether every library groups
+# with its labeled region.
+#
+# The `_adjusted` analyses add the terms that the component screen tied to a
+# leading component of each region (docs/studies/GSE228031.md). The terms were
+# chosen after looking at the data, so both versions are reported.
+
+samples: "config/samples.tsv"
+subject_column: "mouse_id"
+
+sra:
+  max_size: "50g"
+
+reference:
+  transcriptome_url: "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M39/gencode.vM39.transcripts.fa.gz"
+  genome_url: "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M39/GRCm39.primary_assembly.genome.fa.gz"
+
+fastp:
+  extra: "--qualified_quality_phred 20 --length_required 30"
+
+salmon:
+  kmer: 31
+  libtype: "A"
+  extra: "--validateMappings --seqBias --gcBias"
+
+deseq2:
+  design: "~ group"
+  min_count: 10
+  min_samples: 7
+  alpha: 0.05
+  lfc_shrink: "apeglm"
+  pca_group: "group"
+  contrast_detection: 0.75
+
+marker_panels:
+  choroid_plexus: ["Ttr", "Folr1", "Prlr", "Kl", "Clic6", "Kcnj13", "Enpp2", "Slc4a5", "Otx2"]
+  ependyma_cilia: ["Foxj1", "Tmem212", "Ccdc153", "Dynlrb2", "Rsph1", "Pifo", "Cfap126"]
+  meninges_fibroblast: ["Col1a1", "Col1a2", "Col3a1", "Dcn", "Lum", "Slc6a13"]
+  oligodendrocyte: ["Mbp", "Plp1", "Mog", "Mobp", "Mag"]
+  striatal_spiny_neuron: ["Ppp1r1b", "Penk", "Drd1", "Drd2", "Adora2a", "Rgs9", "Gpr88", "Tac1"]
+  cortical_excitatory: ["Slc17a7", "Neurod6", "Tbr1", "Satb2", "Rspo2"]
+  blood: ["Hba-a1", "Hbb-bs", "Alas2"]
+
+enrichment:
+  species: "Mus musculus"
+  min_size: 15
+  max_size: 500
+
+# The authors' four contrasts, applied within each region.
+contrasts:
+  H24_vs_S24: ["group", "H24", "S24"]
+  SH_vs_SS: ["group", "SH", "SS"]
+  HS_vs_SS: ["group", "HS", "SS"]
+  HH_vs_SS: ["group", "HH", "SS"]
+
+analyses:
+  BLA:
+    subset: {brain_region: "BLA"}
+  BLA_adjusted:
+    subset: {brain_region: "BLA"}
+    design: "~ choroid_plexus + striatal_spiny_neuron + kept_fraction + group"
+  NAc:
+    subset: {brain_region: "NAc"}
+  NAc_adjusted:
+    subset: {brain_region: "NAc"}
+    design: "~ cortical_excitatory + kept_fraction + group"
+  all_libraries:
+    contrasts: {}
+    design: "~ 1"
+    pca_group: "brain_region"
+
+annotation:
+  enabled: true
+  species: "Mus musculus"
+  orthologs: true
+  require: ["DEG"]
+  overlap_reference: "DEG"
+  axes:
+    - name: DEG
+      type: deseq2
+      alpha: 0.05
+    - name: HUB
+      type: wgcna
+  wgcna:
+    min_samples: 15
+    n_top_genes: 5000
+    min_module_size: 30
+    power: "auto"
+    scale_free_r2: 0.8
+    module_alpha: 0.05
+    kme_threshold: 0.8

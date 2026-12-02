@@ -22,18 +22,26 @@ include: "rules/annotate.smk"
 rule all:
     input:
         "results/qc/multiqc_report.html",
-        "results/counts/gene_counts.tsv",
-        "results/deseq2/dds.rds",
-        expand("results/deseq2/{contrast}.results.tsv", contrast=config["contrasts"]),
-        expand("results/report/{contrast}.report.html", contrast=config["contrasts"]),
-        expand(
-            "results/convergence/{contrast}.convergence.tsv",
-            contrast=config["contrasts"] if config["annotation"]["enabled"] else [],
-        ),
+        "results/qc/library_metrics.tsv",
+        analysis_targets(),
+
+
+rule analyses_all:
+    """Every analysis from the quantified libraries on, without MultiQC."""
+    input:
+        "results/qc/library_metrics.tsv",
+        analysis_targets(),
+
+
+rule quant_all:
+    """Download, trim and quantify every run, and stop there."""
+    input:
+        expand("results/salmon/{run}/quant.sf", run=RUNS),
+        "results/qc/multiqc_report.html",
 
 
 rule quant_only:
     """Stop after quantification — useful when you only want the count matrix."""
     input:
-        "results/counts/gene_counts.tsv",
+        expand("results/{analysis}/counts/gene_counts.tsv", analysis=ANALYSES),
         "results/qc/multiqc_report.html",

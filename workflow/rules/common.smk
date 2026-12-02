@@ -1,6 +1,15 @@
 """Sample-sheet parsing, wildcard constraints, and input helper functions."""
 
+import json
+import os
+import re
+import shlex
+import sys
+
 import pandas as pd
+
+sys.path.insert(0, os.path.join(workflow.basedir, "lib"))
+from analyses import resolve_analyses
 
 
 # ---------------------------------------------------------------------------
@@ -38,10 +47,46 @@ def constrain(runs):
     return "|".join(runs) if runs else "^$"
 
 
+# ---------------------------------------------------------------------------
+# Analyses
+#
+# Each analysis is a subset of the sample sheet with its own design and
+# contrasts; its outputs go under results/<analysis>/. Without an `analyses`
+# block there is one analysis, "main". See workflow/lib/analyses.py.
+# ---------------------------------------------------------------------------
+ANALYSES = resolve_analyses(config, samples)
+ANALYSIS_CONTRASTS = [(a, c) for a, spec in ANALYSES.items() for c in spec["contrasts"]]
+
+
+def analysis_value(key):
+    return lambda w: ANALYSES[w.analysis][key]
+
+
+def contrast_of(w):
+    contrasts = ANALYSES[w.analysis]["contrasts"]
+    if w.contrast not in contrasts:
+        raise ValueError(f"analysis '{w.analysis}' has no contrast '{w.contrast}'")
+    return contrasts[w.contrast]
+
+
+def per_contrast(pattern, analyses=None):
+    """Expand a pattern over every (analysis, contrast) pair that exists."""
+    return [
+        pattern.format(analysis=a, contrast=c)
+        for a, c in ANALYSIS_CONTRASTS
+        if analyses is None or a in analyses
+    ]
+
+
+def _alternatives(names):
+    return "|".join(re.escape(n) for n in names) if names else "^$"
+
+
 wildcard_constraints:
     run=constrain(RUNS),
     read="1|2",
-    contrast="|".join(config["contrasts"]) if config.get("contrasts") else "^$",
+    analysis=_alternatives(list(ANALYSES)),
+    contrast=_alternatives(sorted({c for _, c in ANALYSIS_CONTRASTS})),
 
 
 # ---------------------------------------------------------------------------
@@ -73,8 +118,15 @@ def all_fastp_reports():
 # ---------------------------------------------------------------------------
 # Evidence axes for the convergence module (see rules/annotate.smk)
 # ---------------------------------------------------------------------------
-ANNOT = config.get("annotation", {})
+ANNOT = config.get("annotation") or {}
+ENRICH = config.get("enrichment") or {}
+if "species" not in ENRICH:
+    raise ValueError(
+        "enrichment.species is required in the configuration, "
+        'for example "Mus musculus" or "Homo sapiens"'
+    )
 AXES = ANNOT.get("axes", []) if ANNOT.get("enabled") else []
+WGCNA_OPTS = ANNOT.get("wgcna") or {}
 AXIS_BY_NAME = {a["name"]: a for a in AXES}
 INTERNAL_TYPES = {"deseq2", "wgcna"}
 
@@ -91,19 +143,84 @@ def is_internal(name):
     return AXIS_BY_NAME[name]["type"] in INTERNAL_TYPES
 
 
-def axis_path(name, contrast, suffix="tsv"):
-    """Contrast-specific axes live under results/; external resources are
-    cached once under resources/ and reused across contrasts."""
+SPECIES_CODE = {
+    "Homo sapiens": "hsapiens",
+    "Mus musculus": "mmusculus",
+    "Rattus norvegicus": "rnorvegicus",
+}
+EQTL_SOURCE_SPECIES = {"gtex": "Homo sapiens", "ratgtex": "Rattus norvegicus"}
+
+
+def axis_species(axis):
+    """Species of an axis's identifiers, as the axis scripts resolve it."""
+    if axis["type"] == "gwas":
+        return "Homo sapiens"
+    if axis["type"] == "eqtl":
+        return EQTL_SOURCE_SPECIES.get(axis.get("source", "gtex")) or axis.get("species")
+    return axis.get("species") or ANNOT.get("species")
+
+
+def ortholog_targets():
+    """Species other than the expression species that some axis needs."""
+    if not ANNOT.get("orthologs", True):
+        return []
+    targets = sorted(
+        {axis_species(a) for a in AXES} - {ANNOT.get("species"), None}
+    )
+    unknown = [s for s in targets + [ANNOT.get("species")] if targets and s not in SPECIES_CODE]
+    if unknown:
+        raise ValueError(
+            f"No ortholog mapping is defined for: {unknown}. "
+            f"Supported species: {sorted(SPECIES_CODE)}"
+        )
+    return targets
+
+
+def ortholog_path(species, suffix="tsv"):
+    src, dst = SPECIES_CODE[ANNOT["species"]], SPECIES_CODE[species]
+    return f"resources/annotation/orthologs.{src}_to_{dst}.{suffix}"
+
+
+def reference_axis():
+    """Axis the overlap tests compare against."""
+    if ANNOT.get("overlap_reference"):
+        return ANNOT["overlap_reference"]
+    deseq2_axes = axes_of_type("deseq2")
+    return deseq2_axes[0] if deseq2_axes else None
+
+
+def cli_opt(flag, value):
+    """'--flag value' for a set value, an empty string otherwise."""
+    return f"{flag} {shlex.quote(str(value))}" if value else ""
+
+
+def axis_path(name, analysis, contrast, suffix="tsv"):
+    """Contrast-specific axes live under results/<analysis>/; external
+    resources are cached once under resources/ and reused."""
     if is_internal(name):
-        return f"results/convergence/{contrast}.axis.{name}.{suffix}"
+        return f"results/{analysis}/convergence/{contrast}.axis.{name}.{suffix}"
     return f"resources/annotation/axis.{name}.{suffix}"
 
 
 def axis_inputs(w):
-    return [axis_path(a["name"], w.contrast) for a in AXES]
+    return [axis_path(a["name"], w.analysis, w.contrast) for a in AXES]
 
 
 def axis_provenance(w):
-    return [axis_path(a["name"], w.contrast, "provenance.json") for a in AXES]
+    return [axis_path(a["name"], w.analysis, w.contrast, "provenance.json") for a in AXES]
 
 
+
+
+def analysis_targets():
+    """Final outputs of every analysis."""
+    targets = expand(
+        "results/{analysis}/{file}",
+        analysis=ANALYSES,
+        file=["counts/gene_counts.tsv", "deseq2/dds.rds", "deseq2/pc_associations.tsv"],
+    )
+    targets += per_contrast("results/{analysis}/deseq2/{contrast}.results.tsv")
+    targets += per_contrast("results/{analysis}/report/{contrast}.report.html")
+    if ANNOT.get("enabled"):
+        targets += per_contrast("results/{analysis}/convergence/{contrast}.convergence.tsv")
+    return targets

@@ -8,8 +8,8 @@ rule fastp_pe:
         r1="results/fastq/{run}_1.fastq.gz",
         r2="results/fastq/{run}_2.fastq.gz",
     output:
-        r1="results/trimmed/{run}_1.fastq.gz",
-        r2="results/trimmed/{run}_2.fastq.gz",
+        r1=temp("results/trimmed/{run}_1.fastq.gz"),
+        r2=temp("results/trimmed/{run}_2.fastq.gz"),
         json="results/qc/fastp/{run}.fastp.json",
         html="results/qc/fastp/{run}.fastp.html",
     log:
@@ -35,7 +35,7 @@ rule fastp_se:
     input:
         "results/fastq/{run}.fastq.gz",
     output:
-        fq="results/trimmed/{run}.fastq.gz",
+        fq=temp("results/trimmed/{run}.fastq.gz"),
         json="results/qc/fastp/{run}.fastp.json",
         html="results/qc/fastp/{run}.fastp.html",
     log:
@@ -104,3 +104,25 @@ rule multiqc:
         "multiqc --force "
         "--outdir results/qc --filename multiqc_report.html "
         "results/qc results/salmon > {log} 2>&1"
+
+
+rule library_metrics:
+    """One row of technical metrics per library: trimming, mapping, decoys and
+    the share of reads in ribosomal and mitochondrial genes."""
+    input:
+        fastp=all_fastp_reports(),
+        salmon=expand("results/salmon/{run}/quant.sf", run=RUNS),
+        transcriptome=ancient("resources/reference/transcriptome.fa.gz"),
+        samples=config["samples"],
+    output:
+        "results/qc/library_metrics.tsv",
+    log:
+        "logs/library_metrics.log",
+    params:
+        script=workflow.source_path("../scripts/library_metrics.py"),
+    conda:
+        "../envs/annotate.yaml"
+    shell:
+        "python {params.script:q} "
+        "--samples {input.samples} --fastp-dir results/qc/fastp --salmon-dir results/salmon "
+        "--transcriptome {input.transcriptome} --out {output} > {log} 2>&1"

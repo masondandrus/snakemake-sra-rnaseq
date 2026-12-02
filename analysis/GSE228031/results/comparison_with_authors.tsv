@@ -1,0 +1,9 @@
+region	contrast	authors_genes	authors_p_below_0.05	expected_by_chance	authors_deg	authors_padj_below_0.05	plain_padj_below_0.05	adjusted_padj_below_0.05	shared_genes	r_wald_statistic	r_log2_fold_change	authors_deg_in_plain_model	same_direction	same_direction_and_p_below_0.05_plain	same_direction_and_p_below_0.05_adjusted	authors_deg_at_plain_padj_0.05	authors_deg_at_adjusted_padj_0.05
+BLA	H24_vs_S24	17546	1358	877	834	32	84	0	16204	0.791	0.711	788	0.985	0.72	0.142	74	0
+BLA	SH_vs_SS	17546	599	877	338	0	0	0	16204	0.707	0.672	280	0.961	0.418	0.364	0	0
+BLA	HS_vs_SS	17546	519	877	266	0	1	3	16204	0.667	0.485	216	0.949	0.394	0.398	1	2
+BLA	HH_vs_SS	17546	368	877	216	0	0	1	16204	0.647	0.276	194	0.933	0.387	0.299	0	0
+NAc	H24_vs_S24	17546	1207	877	318	6	5	5	16070	0.767	0.423	250	0.96	0.432	0.352	2	2
+NAc	SH_vs_SS	17546	696	877	387	1	0	0	16070	0.68	0.407	324	0.944	0.457	0.343	0	0
+NAc	HS_vs_SS	17546	383	877	246	0	0	0	16070	0.586	0.371	184	0.897	0.299	0.326	0	0
+NAc	HH_vs_SS	17546	925	877	378	1	4	4	16070	0.676	0.305	299	0.943	0.324	0.291	1	1

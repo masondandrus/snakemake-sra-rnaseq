@@ -17,20 +17,26 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Snakemake
-        run: pip install "snakemake>=7.32,<9" pandas
+      - name: Install Snakemake and test tools
+        run: pip install "snakemake>=7.32,<9" pandas pyyaml pytest pyflakes
 
       - name: Compile-check helper scripts
         run: python -m py_compile workflow/scripts/*.py
 
+      - name: Static check (tx2gene.py runs only under Snakemake)
+        run: python -m pyflakes $(ls workflow/scripts/*.py | grep -v tx2gene.py)
+
+      - name: Python unit tests
+        run: python -m pytest tests/unit -q
+
       - name: Lint
-        run: snakemake --lint --configfile .test/config.yaml
+        run: snakemake --lint --directory .test
 
       - name: Dry run (mixed paired/single-end sample sheet)
-        run: snakemake -n --configfile .test/config.yaml --cores 1
+        run: snakemake -n --directory .test --cores 1
 
       - name: Build DAG
-        run: snakemake --configfile .test/config.yaml --dag > dag.dot
+        run: snakemake --directory .test --dag > dag.dot
 
       - uses: actions/upload-artifact@v4
         with:

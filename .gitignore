@@ -1,7 +1,9 @@
-results/
+/results/
+/.test/results/
 resources/sra/
 resources/reference/
 logs/
+benchmarks/
 .snakemake/
 *.sra
 *.fastq
@@ -13,4 +15,4 @@ __pycache__/
 .RData
 .env
 *.attributes.json
-run.log
+run*.log

@@ -27,6 +27,10 @@ deseq2:
   alpha: 0.05
   lfc_shrink: "apeglm"
   pca_group: "condition"
+  # A gene enters the test of a contrast only if at least this fraction of the
+  # smaller group's size, counted over the samples of both groups, reaches
+  # min_count. 0 turns the rule off. See docs/analyses.md.
+  contrast_detection: 0.75
 
 enrichment:
   # msigdbr species name, e.g. "Mus musculus" or "Homo sapiens"
@@ -38,11 +42,46 @@ contrasts:
   cocaine_vs_saline: ["condition", "cocaine", "saline"]
 
 # ---------------------------------------------------------------------------
+# Analyses (optional).
+#
+# Without this block the workflow runs one analysis, "main", over every row of
+# the sample sheet, with the `deseq2` and `contrasts` blocks above. Outputs go
+# under results/main/.
+#
+# With it, each entry is its own analysis under results/<name>/. An entry
+# takes a subset of the sample sheet and may override `design`, `contrasts`,
+# `min_count`, `min_samples`, `alpha`, `lfc_shrink` and `pca_group`. Download,
+# trimming and quantification run once and every analysis shares them. An
+# entry with `contrasts: {}` gets counts and diagnostics and no model.
+#
+# analyses:
+#   amygdala:
+#     subset: {brain_region: "BLA"}
+#     exclude: ["BLA_S24_m35"]          # sample names
+#   accumbens:
+#     subset: {brain_region: "NAc"}
+#     design: "~ batch + group"
+#
+# Name the column that identifies the animal or donor, and the workflow stops
+# when an analysis with contrasts holds two samples of one subject and its
+# design has no term for that column.
+#
+# subject_column: "mouse_id"
+#
+# Marker panels (optional). Each panel is a list of gene symbols that mark a
+# tissue or cell type. Every analysis scores its samples on every panel; the
+# component screen tests the scores, and a design may name a panel.
+#
+# marker_panels:
+#   choroid_plexus: ["Ttr", "Folr1", "Prlr", "Kl", "Clic6", "Kcnj13"]
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
 # Multi-evidence convergence.
 #
 # Each entry in `axes` becomes one line of evidence. Types:
 #   deseq2  this workflow's DE result
-#   wgcna   hub genes from co-expression modules tracking the condition
+#   wgcna   hub genes of co-expression modules associated with the contrast
 #   eqtl    region-matched cis-eQTL genes (gtex | ratgtex | file)
 #   gwas    genes mapped to trait-associated variants (GWAS Catalog)
 #   file    any gene list you supply
@@ -57,6 +96,10 @@ annotation:
   # Genes must hit these axes to appear at all. Empty = keep anything with
   # at least one line of evidence.
   require: ["DEG"]
+  # Axis that every other axis is tested against for overlap (one-sided
+  # Fisher's exact test over genes evaluable on both). Defaults to the first
+  # deseq2 axis.
+  overlap_reference: "DEG"
 
   axes:
     - name: DEG
@@ -98,10 +141,16 @@ annotation:
     #   species: "Mus musculus"
 
   wgcna:
-    # WGCNA is unreliable below ~15 samples. Under this the rule writes an
-    # empty hub table and convergence reports the axis as unavailable.
+    # WGCNA is unreliable below ~15 samples. Under this the rule writes empty
+    # tables and convergence reports the axis as unavailable.
     min_samples: 15
     n_top_genes: 5000
     min_module_size: 30
-    kme_threshold: 0.8
+    # "auto" takes the lowest power whose scale-free fit reaches scale_free_r2.
     power: "auto"
+    scale_free_r2: 0.8
+    # A gene is a hub if its module is associated with the contrast at
+    # module_alpha (Benjamini-Hochberg across modules) and its kME reaches
+    # kme_threshold.
+    module_alpha: 0.05
+    kme_threshold: 0.8
