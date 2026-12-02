@@ -1,0 +1,6 @@
+contrast	hits_real	shuffles	shuffles_with_any_hit	shuffles_with_at_least_real	median_hits_shuffled	max_hits_shuffled
+H24_vs_S24	5	20	5	0	0	3
+SH_vs_SS	0	20	9	20	0	10
+HS_vs_SS	0	20	9	20	0	22
+HH_vs_SS	4	20	5	1	0	12
+all	9	20	18	4	3	34
