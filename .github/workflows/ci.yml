@@ -10,6 +10,10 @@ jobs:
   dry-run:
     name: Lint and dry-run the workflow
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        snakemake: ["snakemake>=8.30,<9", "snakemake>=9.27,<10"]
     steps:
       - uses: actions/checkout@v4
 
@@ -18,7 +22,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install Snakemake and test tools
-        run: pip install "snakemake>=7.32,<9" pandas pyyaml pytest pyflakes
+        run: pip install "${{ matrix.snakemake }}" pandas pyyaml pytest pyflakes
 
       - name: Compile-check helper scripts
         run: python -m py_compile workflow/scripts/*.py
@@ -28,6 +32,9 @@ jobs:
 
       - name: Python unit tests
         run: python -m pytest tests/unit -q
+
+      - name: Configuration and sample-sheet validation (dry runs)
+        run: python -m pytest tests/integration/test_validation.py -q
 
       - name: Lint
         run: snakemake --lint --directory .test
@@ -40,5 +47,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: dag
+          name: dag-${{ strategy.job-index }}
           path: dag.dot

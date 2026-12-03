@@ -125,7 +125,7 @@ def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict
     config = {
         "samples": "config/samples.tsv",
         "sra": {"max_size": "1g"},
-        "reference": {"transcriptome_url": "unused", "genome_url": "unused"},
+        "reference": {"transcriptome_url": "https://example.org/unused.fa.gz", "genome_url": "https://example.org/unused.fa.gz"},
         "fastp": {"extra": ""},
         "salmon": {"kmer": 31, "libtype": "A", "extra": ""},
         "deseq2": {

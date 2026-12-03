@@ -7,9 +7,12 @@ import shlex
 import sys
 
 import pandas as pd
+from snakemake.utils import validate
 
 sys.path.insert(0, os.path.join(workflow.basedir, "lib"))
 from analyses import resolve_analyses
+
+validate(config, "../schemas/config.schema.yaml", set_default=False)
 
 
 # ---------------------------------------------------------------------------
@@ -20,9 +23,15 @@ from analyses import resolve_analyses
 #     python workflow/scripts/fetch_sra_metadata.py --study SRP123456
 # See resources/sra_metadata.sql for the query.
 # ---------------------------------------------------------------------------
-samples = pd.read_csv(config["samples"], sep="\t", dtype=str).set_index(
-    "run", drop=False
-)
+samples = pd.read_csv(config["samples"], sep="\t", dtype=str)
+_missing = [c for c in ("run", "sample", "library_layout") if c not in samples.columns]
+if _missing:
+    raise ValueError(f"{config['samples']} lacks the column(s): {', '.join(_missing)}")
+validate(samples, "../schemas/samples.schema.yaml", set_default=False)
+_repeated = sorted(samples.loc[samples["run"].duplicated(), "run"])
+if _repeated:
+    raise ValueError(f"{config['samples']} lists these runs more than once: {_repeated}")
+samples = samples.set_index("run", drop=False)
 samples.index.names = ["run_id"]
 
 RUNS = samples["run"].tolist()

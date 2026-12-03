@@ -1,0 +1,15 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+description: One row of the sample sheet. Other columns are free and become available to designs, subsets and contrasts.
+type: object
+required: [run, sample, library_layout]
+properties:
+  run:
+    description: Run accession of the Sequence Read Archive, the European Nucleotide Archive or the DNA Data Bank of Japan.
+    type: string
+    pattern: "^[SED]RR[0-9]+$"
+  sample:
+    description: Sample name. It becomes a column name in count tables and part of file names.
+    type: string
+    pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+  library_layout:
+    enum: [PAIRED, SINGLE]
