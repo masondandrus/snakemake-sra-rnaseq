@@ -1,0 +1,19 @@
+# Environment of the continuous integration job that runs the R unit tests
+# and starts the workflow tests. The workflow tests build the workflow's own
+# environments from workflow/envs/ with --use-conda.
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python =3.11
+  - pip
+  - numpy
+  - pandas
+  - pyyaml
+  - pytest
+  - r-base =4.3
+  - r-testthat
+  - bioconductor-deseq2 =1.42
+  - bioconductor-limma
+  - pip:
+      - "snakemake>=9.27,<10"
