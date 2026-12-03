@@ -59,6 +59,33 @@ rule deseq2_results:
         "../scripts/deseq2_results.R"
 
 
+rule label_shuffle:
+    """Refit the analysis with the contrast factors shuffled among its samples
+    and count genes at the analysis alpha in every contrast. Runs for an
+    analysis with deseq2.label_shuffles above 0."""
+    input:
+        dds="results/{analysis}/deseq2/dds.rds",
+    output:
+        tsv="results/{analysis}/deseq2/label_shuffle.tsv",
+        summary="results/{analysis}/deseq2/label_shuffle_summary.tsv",
+    log:
+        "logs/{analysis}/deseq2/label_shuffle.log",
+    params:
+        contrasts=analysis_value("contrasts"),
+        factors=lambda w: sorted({c[0] for c in ANALYSES[w.analysis]["contrasts"].values()}),
+        shuffles=analysis_value("label_shuffles"),
+        alpha=analysis_value("alpha"),
+        min_count=analysis_value("min_count"),
+        detection=analysis_value("contrast_detection"),
+    conda:
+        "../envs/deseq2.yaml"
+    threads: 8
+    resources:
+        mem_mb=16000,
+    script:
+        "../scripts/label_shuffle.R"
+
+
 rule fgsea:
     """Rank-based enrichment on every modeled gene with a Wald statistic."""
     input:
@@ -90,6 +117,10 @@ rule report_html:
         gsea="results/{analysis}/enrichment/{contrast}.gsea.tsv",
         gsea_plot="results/{analysis}/enrichment/{contrast}.gsea.png",
         associations="results/{analysis}/deseq2/pc_associations.tsv",
+        shuffles=lambda w: (
+            ["results/{analysis}/deseq2/label_shuffle_summary.tsv"]
+            if ANALYSES[w.analysis]["label_shuffles"] else []
+        ),
     output:
         report("results/{analysis}/report/{contrast}.report.html", category="Report"),
     log:

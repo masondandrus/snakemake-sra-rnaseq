@@ -221,6 +221,10 @@ def analysis_targets():
     )
     targets += per_contrast("results/{analysis}/deseq2/{contrast}.results.tsv")
     targets += per_contrast("results/{analysis}/report/{contrast}.report.html")
+    targets += [
+        f"results/{name}/deseq2/label_shuffle_summary.tsv"
+        for name, analysis in ANALYSES.items() if analysis["label_shuffles"]
+    ]
     if ANNOT.get("enabled"):
         targets += per_contrast("results/{analysis}/convergence/{contrast}.convergence.tsv")
     return targets

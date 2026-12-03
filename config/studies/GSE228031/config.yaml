@@ -36,6 +36,7 @@ deseq2:
   lfc_shrink: "apeglm"
   pca_group: "group"
   contrast_detection: 0.75
+  label_shuffles: 20
 
 marker_panels:
   choroid_plexus: ["Ttr", "Folr1", "Prlr", "Kl", "Clic6", "Kcnj13", "Enpp2", "Slc4a5", "Otx2"]
