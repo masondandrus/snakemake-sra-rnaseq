@@ -160,7 +160,7 @@ share). [docs/analyses.md](docs/analyses.md) has the details.
 
 **Intermediate FASTQs are `temp()`.** Raw and trimmed reads are deleted once consumed. A 40-sample study stays in the tens of GB rather than hundreds.
 
-**Per-rule conda environments.** Each rule declares its own environment (`workflow/envs/`), so the salmon and R toolchains never have to co-resolve. Most versions are pinned to the minor release; some packages are not pinned yet, and there are no lock files (see Limits).
+**Per-rule conda environments, with exact pins.** Each rule declares its own environment (`workflow/envs/`), so the salmon and R toolchains never have to co-resolve. Every environment file has a pin file for 64-bit Linux beside it (`<name>.linux-64.pin.txt`): the exact builds and checksums of every package in the environments that produced the GSE228031 results, 1,018 packages across eight environments. On 64-bit Linux Snakemake creates each environment from its pin file without solving. On other platforms it solves the environment file, which pins the main tools to a minor release. After a change to an environment file, `snakedeploy pin-conda-envs workflow/envs/<name>.yaml` writes a new pin file; a unit test fails while the two disagree.
 
 ## Multi-evidence convergence
 
@@ -248,7 +248,7 @@ The clean install found five defects that the development machine had hidden: an
 ## Limits
 
 - The workflow does not merge several runs of one library; it stops when a sample name occurs on more than one run.
-- Some package versions are not pinned, and there are no lock files. The Genotype-Tissue Expression release behind the eQTL axis is not recorded.
+- The pin files cover 64-bit Linux only. The Genotype-Tissue Expression release behind the eQTL axis is not recorded.
 - Continuous integration runs the lint check, a dry run, a static check and the Python unit tests. The R unit tests and the workflow tests on synthetic data run locally.
 - Interaction contrasts, matched-null tests for the convergence table, and a DESeq2 against edgeR comparison are not implemented.
 - DESeq2 does not replace outlier counts when a design holds a continuous covariate. The results table flags a gene whose Cook's distance exceeds DESeq2's threshold in one sample (`cooks_outlier`); the workflow does not remove it.
@@ -265,7 +265,7 @@ workflow/
   schemas/               the allowed configuration keys and sample-sheet columns
   lib/analyses.py        resolves and checks the analyses a configuration declares
   rules/                 download, qc, quant, de
-  envs/                  conda environments, one per toolchain
+  envs/                  conda environments, one per toolchain, each with a pin file for 64-bit Linux
   scripts/               tx2gene.py, tximport.R, deseq2_init.R, deseq2_results.R
                          fetch_sra_metadata.py, curate_samples.py
 resources/
