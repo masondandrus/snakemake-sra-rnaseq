@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>snakemake-sra-rnaseq: example reports</title>
+<style>
+  :root {
+    --ink: #1c2330;
+    --muted: #5b6577;
+    --line: #dfe3ea;
+    --paper: #fbfaf7;
+    --card: #ffffff;
+    --accent: #0b5d7a;
+    --flag: #9a3412;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 17px/1.6 Georgia, "Iowan Old Style", "Times New Roman", serif;
+  }
+  main { max-width: 46rem; margin: 0 auto; padding: 3.5rem 1.4rem 4rem; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 0.4rem; letter-spacing: -0.01em; }
+  h2 { font-size: 1.2rem; margin: 2.6rem 0 0.6rem; }
+  p { margin: 0.7rem 0; }
+  a { color: var(--accent); }
+  code {
+    font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    background: #eef1f5; padding: 0.1em 0.35em; border-radius: 3px;
+  }
+  .lede { color: var(--muted); font-size: 1.05rem; }
+  .report {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--accent);
+    border-radius: 4px;
+    padding: 1.1rem 1.3rem 1.2rem;
+    margin: 1.1rem 0;
+  }
+  .report h3 { margin: 0 0 0.2rem; font-size: 1.1rem; }
+  .report .model { color: var(--muted); font-size: 0.92rem; margin: 0 0 0.6rem; }
+  .count {
+    font: 600 0.82rem/1 ui-sans-serif, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+    letter-spacing: 0.04em; text-transform: uppercase; color: var(--flag);
+  }
+  .report ul { margin: 0.5rem 0 0.8rem; padding-left: 1.2rem; }
+  .report li { margin: 0.3rem 0; }
+  .open {
+    display: inline-block;
+    font: 600 0.92rem/1 ui-sans-serif, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+    text-decoration: none; color: #fff; background: var(--accent);
+    padding: 0.6rem 0.95rem; border-radius: 4px;
+  }
+  .open:hover, .open:focus { background: #08475d; }
+  .size { color: var(--muted); font-size: 0.85rem; margin-left: 0.6rem; }
+  footer { margin-top: 3rem; padding-top: 1.1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Example reports</h1>
+  <p class="lede">Three reports from one run of
+    <a href="https://github.com/masondandrus/snakemake-sra-rnaseq">snakemake-sra-rnaseq</a>,
+    shown exactly as the workflow wrote them.</p>
+
+  <p>The run analyzed GSE228031, a public study of heroin self-administration in mice
+    (Browne et al., 2023, <a href="https://doi.org/10.1126/sciadv.adg8558">Science Advances</a>):
+    101 RNA sequencing libraries from the basolateral amygdala and the nucleus accumbens.
+    All three reports cover the same contrast, heroin against saline 24 hours after the last session.
+    Read them in order. The first shows a result, the second shows what produced it,
+    and the third shows the one contrast that exceeded its shuffled background.</p>
+
+  <h2>The reports</h2>
+
+  <div class="report">
+    <span class="count">84 genes at adjusted p &lt; 0.05</span>
+    <h3>1. Amygdala, plain model</h3>
+    <p class="model">Design <code>~ group</code>, 50 libraries</p>
+    <ul>
+      <li>Under <em>Components against sample and library variables</em>, the first component holds 30% of the variance,
+        and a marker score for choroid plexus tissue explains 93% of it.</li>
+      <li>The top gene in the table, <code>Prlr</code>, is one of the nine choroid plexus markers.</li>
+      <li>Under <em>Shuffled labels</em>, none of 20 refits with shuffled group labels gave more than 5 genes.
+        The groups therefore differ in something systematic, and the component table identifies it as tissue composition.</li>
+    </ul>
+    <a class="open" href="reports/BLA_H24_vs_S24.report.html">Open report 1</a><span class="size">4.0 MB</span>
+  </div>
+
+  <div class="report">
+    <span class="count">0 genes at adjusted p &lt; 0.05</span>
+    <h3>2. Amygdala, adjusted model</h3>
+    <p class="model">Design <code>~ choroid_plexus + striatal_spiny_neuron + kept_fraction + group</code>, same 50 libraries</p>
+    <ul>
+      <li>The model now holds the choroid plexus score, a striatal marker score, and the fraction of reads kept after trimming.</li>
+      <li>No gene remains. The 84 genes of report 1 followed the amount of choroid plexus tissue in each dissection.</li>
+    </ul>
+    <a class="open" href="reports/BLA_adjusted_H24_vs_S24.report.html">Open report 2</a><span class="size">3.7 MB</span>
+  </div>
+
+  <div class="report">
+    <span class="count">5 genes at adjusted p &lt; 0.05</span>
+    <h3>3. Accumbens, adjusted model</h3>
+    <p class="model">Design <code>~ cortical_excitatory + kept_fraction + group</code>, 51 libraries</p>
+    <ul>
+      <li>Under <em>Shuffled labels</em>, no refit of 20 gave more than 2 genes. Of the eight contrasts in the adjusted models,
+        this is the only one in which the real labels gave more genes than every shuffled refit.</li>
+      <li>The summary flags one of the five genes: a single library carries it (Cook's distance above DESeq2's threshold).</li>
+      <li>One contrast in eight reaches this by chance about one time in three, so the five genes are candidates for follow-up.</li>
+    </ul>
+    <a class="open" href="reports/NAc_adjusted_H24_vs_S24.report.html">Open report 3</a><span class="size">3.9 MB</span>
+  </div>
+
+  <h2>Where the full account is</h2>
+  <p>The <a href="https://github.com/masondandrus/snakemake-sra-rnaseq#readme">README</a> states what the workflow checks and its limits.
+    The <a href="https://github.com/masondandrus/snakemake-sra-rnaseq/blob/main/docs/studies/GSE228031.md">study notes</a>
+    hold every number, the comparison with the authors' deposited tables, and the alternative rules that were tested and rejected.</p>
+
+  <footer>
+    Reports written on 2 December 2026 by the <code>report_html</code> rule at commit <code>08119d0</code>,
+    with R 4.3.3 and DESeq2 1.42.0. Each report is a single self-contained file.
+  </footer>
+</main>
+</body>
+</html>
