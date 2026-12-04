@@ -2,6 +2,8 @@
 
 A Snakemake workflow that takes a public Sequence Read Archive (SRA) study from accession to differential expression, enrichment, co-expression modules and an HTML report, and that checks its own results for the problems that most often make a bulk RNA-seq gene list wrong.
 
+**Example reports** from the 101-library case study, as the workflow wrote them: https://masondandrus.github.io/snakemake-sra-rnaseq/
+
 What it checks, beyond running the tools:
 
 - **The configuration and the sample sheet, before any job runs.** Both are validated against schemas. A misspelled setting stops the run with its name in the message, where it would otherwise be ignored and the default used.
@@ -248,7 +250,8 @@ The clean install found five defects that the development machine had hidden: an
 ## Limits
 
 - The workflow does not merge several runs of one library; it stops when a sample name occurs on more than one run.
-- The pin files cover 64-bit Linux only. The Genotype-Tissue Expression release behind the eQTL axis is not recorded.
+- The pin files cover 64-bit Linux only.
+- The reference is fixed to GENCODE release M39 by its addresses. The gene sets come from the `msigdbr` package, pinned at 25.1.1, and the enrichment log records the MSigDB release that the package reports. The eQTL axis reads a live service: its provenance file records the release that the service reports, but the workflow cannot request a specific release.
 - Continuous integration runs the lint check, a dry run, a static check and the Python unit tests. The R unit tests and the workflow tests on synthetic data run locally.
 - Interaction contrasts, matched-null tests for the convergence table, and a DESeq2 against edgeR comparison are not implemented.
 - DESeq2 does not replace outlier counts when a design holds a continuous covariate. The results table flags a gene whose Cook's distance exceeds DESeq2's threshold in one sample (`cooks_outlier`); the workflow does not remove it.

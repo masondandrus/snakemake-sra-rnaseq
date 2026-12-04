@@ -56,13 +56,19 @@ get_sets <- function(coll, subcoll = NULL) {
       msigdbr(species = species, category = coll, subcategory = subcoll)
     }
   }
+  if ("db_version" %in% names(out)) {
+    msigdb_release <<- union(msigdb_release, as.character(unique(out$db_version)))
+  }
   split(out$gene_symbol, out$gs_name)
 }
+msigdb_release <- character()
 
 collections <- list(
   hallmark = get_sets("H"),
   go_bp    = get_sets("C5", "GO:BP")
 )
+cat("gene sets: msigdbr", as.character(packageVersion("msigdbr")), "; MSigDB release reported:",
+    if (length(msigdb_release)) paste(msigdb_release, collapse = ", ") else "not reported", "\n")
 
 run_one <- function(pathways, label) {
   cat("\n---", label, "---\n")
