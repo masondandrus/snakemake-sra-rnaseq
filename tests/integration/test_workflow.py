@@ -1,9 +1,13 @@
 """Run the workflow from salmon output to the convergence table on synthetic data.
 
-Needs R with DESeq2, tximport and WGCNA on the path. Skips when they are absent.
+Needs R with DESeq2, tximport and WGCNA on the path, and skips when they are
+absent. With PIPELINE_TEST_USE_CONDA=1 the rules run in the workflow's own
+conda environments instead, and nothing is skipped. PIPELINE_TEST_CONDA_PREFIX
+names the folder that holds those environments, so every test shares them.
 """
 
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -17,6 +21,13 @@ RULES = ["library_metrics", "marker_scores", "tximport", "deseq2_init", "deseq2_
          "axis_deseq2", "axis_wgcna", "axis_file", "convergence"]
 
 
+USE_CONDA = os.environ.get("PIPELINE_TEST_USE_CONDA") == "1"
+CONDA_ARGS = []
+if USE_CONDA:
+    CONDA_ARGS = ["--use-conda", "--conda-prefix",
+                  os.environ.get("PIPELINE_TEST_CONDA_PREFIX", str(REPO / ".snakemake/conda"))]
+
+
 def r_ready():
     try:
         return subprocess.run(
@@ -26,7 +37,18 @@ def r_ready():
         return False
 
 
-pytestmark = pytest.mark.skipif(not r_ready(), reason="R with DESeq2, tximport and WGCNA not found")
+pytestmark = pytest.mark.skipif(not USE_CONDA and not r_ready(),
+                                reason="R with DESeq2, tximport and WGCNA not found")
+
+
+def failed_logs(workdir):
+    """The end of every rule log, for the message of a failed run."""
+    parts = []
+    for log in sorted(pathlib.Path(workdir).glob("logs/**/*.log")):
+        text = log.read_text(errors="replace")
+        if "Error" in text or "error" in text:
+            parts.append(f"\n--- {log.relative_to(workdir)}\n{text[-1500:]}")
+    return "".join(parts)[-8000:]
 
 
 def run(workdir, fixture_args, contrasts, targets=None, cores=2):
@@ -35,9 +57,10 @@ def run(workdir, fixture_args, contrasts, targets=None, cores=2):
     targets = targets or [f"results/main/convergence/{c}.convergence.tsv" for c in contrasts]
     done = subprocess.run(
         [sys.executable, "-m", "snakemake", "-s", str(REPO / "workflow/Snakefile"),
-         "--directory", str(workdir), "--cores", str(cores), "--allowed-rules", *RULES, "--", *targets],
+         "--directory", str(workdir), "--cores", str(cores), *CONDA_ARGS,
+         "--allowed-rules", *RULES, "--", *targets],
         capture_output=True, text=True)
-    assert done.returncode == 0, done.stderr[-3000:]
+    assert done.returncode == 0, (done.stdout[-3000:] + done.stderr[-6000:] + failed_logs(workdir))
 
 
 def modeled_genes(workdir, analysis="main"):

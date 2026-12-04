@@ -49,3 +49,42 @@ jobs:
         with:
           name: dag-${{ strategy.job-index }}
           path: dag.dot
+
+  workflow-tests:
+    name: R tests and workflow tests in the conda environments
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          channels: conda-forge,bioconda
+          channel-priority: strict
+          activate-environment: tests
+          environment-file: tests/environment.yaml
+
+      - name: Versions
+        run: |
+          conda --version
+          snakemake --version
+          Rscript -e 'cat(R.version.string, "DESeq2", as.character(packageVersion("DESeq2")), "\n")'
+
+      - name: R unit tests
+        run: Rscript tests/unit/run_r_tests.R .
+
+      - name: Cache the workflow's conda environments
+        uses: actions/cache@v4
+        with:
+          path: .ci-conda
+          key: workflow-envs-${{ runner.os }}-${{ hashFiles('workflow/envs/deseq2.yaml', 'workflow/envs/annotate.yaml', 'workflow/envs/*.pin.txt') }}
+
+      - name: Workflow tests on synthetic data, in the workflow's environments
+        env:
+          PIPELINE_TEST_USE_CONDA: "1"
+          PIPELINE_TEST_CONDA_PREFIX: ${{ github.workspace }}/.ci-conda
+        run: python -m pytest tests/integration -q -rs

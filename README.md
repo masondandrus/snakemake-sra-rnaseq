@@ -270,7 +270,8 @@ workflow/
                          fetch_sra_metadata.py, curate_samples.py
 resources/
   sra_metadata.sql       BigQuery sample-sheet query + attribute audit query
-.github/workflows/ci.yml unit tests, validation tests, lint and dry run under Snakemake 8 and 9
+.github/workflows/ci.yml unit tests, validation tests, lint and dry run under Snakemake 8 and 9;
+                         R tests and workflow tests in the workflow's conda environments
 ```
 
 ## Configuration
@@ -312,7 +313,7 @@ snakemake -n --directory .test
 python -m pytest tests/unit tests/integration/test_validation.py
 ```
 
-Two further layers need R with DESeq2, tximport and WGCNA, and CI does not run them yet:
+Two further layers need R with DESeq2, tximport and WGCNA. A second CI job runs both: the R unit tests in a test environment (`tests/environment.yaml`), and the workflow tests with `--use-conda`, so every tested rule runs in the conda environment that the workflow itself declares. Locally they use the R on the path:
 
 ```bash
 Rscript tests/unit/run_r_tests.R .        # results table, enrichment ranking, module-trait model, component screen
