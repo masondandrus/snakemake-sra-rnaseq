@@ -27,6 +27,7 @@ import datetime
 import gzip
 import io
 import json
+import re
 import pathlib
 import sys
 
@@ -149,6 +150,22 @@ def from_ratgtex(region: str, qval: float, url: str | None):
     return out, src
 
 
+def resource_release(source: str, url: str | None, reported=None) -> str:
+    """The release of the eQTL resource, for the provenance file.
+
+    RatGTEx names its release in the address. The GTEx service returns a
+    dataset identifier with every record; the request does not choose it, so
+    the value is whatever the service served on the day of the download.
+    """
+    if source == "file" or (url and source == "gtex"):
+        return "table supplied by the user"
+    if source == "ratgtex":
+        found = re.search(r"\.(v\d+_rn\d+)\.", url or RATGTEX_INDEP)
+        return found.group(1) if found else "not named in the address"
+    reported = sorted({str(v) for v in (reported or []) if str(v) not in ("", "nan", "None")})
+    return ", ".join(reported) if reported else "not reported by the service"
+
+
 def from_gtex_api(region: str, qval: float):
     """Page the GTEx v2 eGene endpoint for one tissue."""
     import requests
@@ -200,6 +217,7 @@ def from_gtex_api(region: str, qval: float):
         if pick(df, "variantId", "variant_id") else "",
     })
     out = out.sort_values("eqtl_qval").drop_duplicates("gene_id", keep="first")
+    out.attrs["reported_release"] = list(df["datasetId"].unique()) if "datasetId" in df.columns else []
     return out, GTEX_API + GTEX_EGENE_PATH
 
 
@@ -261,6 +279,7 @@ def main() -> None:
     else:
         table, src = from_file(args.url, args.qval)
 
+    release = resource_release(args.source, args.url, table.attrs.get("reported_release"))
     table = table.rename(columns={
         "eqtl_qval": f"{args.axis}_qval",
         "eqtl_variant": f"{args.axis}_variant",
@@ -279,6 +298,7 @@ def main() -> None:
         "retrieved_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "source": args.source,
         "url": src,
+        "release": release,
         "region": args.region,
         "qval_threshold": args.qval,
         "n_genes": int(len(table)),

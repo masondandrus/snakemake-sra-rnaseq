@@ -62,3 +62,33 @@ def test_main_writes_axis_and_provenance_for_a_file_source(fetch_eqtl, tmp_path,
     assert record["n_genes"] == 1
     assert out.read_text().splitlines()[0].split("\t") == [
         "gene_id", "eQTL_mouse_qval", "eQTL_mouse_variant"]
+
+
+def test_the_release_of_each_source_is_recorded(fetch_eqtl):
+    release = fetch_eqtl.resource_release
+    assert release("ratgtex", None) == "v3_rn7"
+    assert release("ratgtex", "https://example.org/eqtls_indep.v4_rn8.txt") == "v4_rn8"
+    assert release("ratgtex", "https://example.org/table.txt") == "not named in the address"
+    assert release("gtex", None, ["gtex_v8", "gtex_v8"]) == "gtex_v8"
+    assert release("gtex", None, []) == "not reported by the service"
+    assert release("gtex", "https://example.org/egenes.txt") == "table supplied by the user"
+    assert release("file", "/data/eqtl.tsv") == "table supplied by the user"
+
+
+def test_the_gtex_service_release_is_read_from_its_records(fetch_eqtl, monkeypatch):
+    class Reply:
+        status_code = 200
+
+        def json(self):
+            return {"data": [{"gencodeId": "ENSG00000000001.4", "qValue": 0.001, "variantId": "v1",
+                              "datasetId": "gtex_v8"},
+                             {"gencodeId": "ENSG00000000002.1", "qValue": 0.5, "variantId": "v2",
+                              "datasetId": "gtex_v8"}],
+                    "paging_info": {"numberOfPages": 1}}
+
+    import requests
+    monkeypatch.setattr(requests, "get", lambda *a, **k: Reply())
+    table, src = fetch_eqtl.from_gtex_api("Brain_Nucleus_accumbens_basal_ganglia", 0.05)
+    assert list(table["gene_id"]) == ["ENSG00000000001"]
+    assert table.attrs["reported_release"] == ["gtex_v8"]
+    assert fetch_eqtl.resource_release("gtex", None, table.attrs["reported_release"]) == "gtex_v8"
