@@ -2,7 +2,7 @@ $schema: "https://json-schema.org/draft/2020-12/schema"
 description: Configuration of the workflow. A key that is not listed here stops the run, so a misspelled setting cannot be ignored silently.
 type: object
 additionalProperties: false
-required: [samples, sra, reference, fastp, salmon, deseq2]
+required: [samples, sra, reference, fastp, salmon, deseq2, enrichment]
 
 $defs:
   contrast:
@@ -23,6 +23,10 @@ $defs:
     pca_group: {type: string}
     contrast_detection: {type: number, minimum: 0, maximum: 1}
     label_shuffles: {type: integer, minimum: 0}
+    numeric_columns:
+      description: How the model reads a sample-sheet column of numbers that a design holds and no contrast uses.
+      type: object
+      additionalProperties: {enum: [categorical, continuous]}
 
 properties:
   samples:
@@ -63,7 +67,7 @@ properties:
   deseq2:
     type: object
     additionalProperties: false
-    required: [design]
+    required: [design, min_count, min_samples, alpha, lfc_shrink]
     properties:
       design: {$ref: "#/$defs/model_settings/design"}
       min_count: {$ref: "#/$defs/model_settings/min_count"}
@@ -73,10 +77,12 @@ properties:
       pca_group: {$ref: "#/$defs/model_settings/pca_group"}
       contrast_detection: {$ref: "#/$defs/model_settings/contrast_detection"}
       label_shuffles: {$ref: "#/$defs/model_settings/label_shuffles"}
+      numeric_columns: {$ref: "#/$defs/model_settings/numeric_columns"}
 
   enrichment:
     type: object
     additionalProperties: false
+    required: [species]
     properties:
       species: {type: string}
       min_size: {type: integer, minimum: 1}
@@ -119,6 +125,7 @@ properties:
         pca_group: {$ref: "#/$defs/model_settings/pca_group"}
         contrast_detection: {$ref: "#/$defs/model_settings/contrast_detection"}
         label_shuffles: {$ref: "#/$defs/model_settings/label_shuffles"}
+        numeric_columns: {$ref: "#/$defs/model_settings/numeric_columns"}
 
   annotation:
     type: object

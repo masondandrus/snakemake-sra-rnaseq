@@ -24,7 +24,7 @@ rule deseq2_init:
         min_samples=analysis_value("min_samples"),
         pca_group=analysis_value("pca_group"),
         subject=analysis_value("subject"),
-        factors=lambda w: sorted({c[0] for c in ANALYSES[w.analysis]["contrasts"].values()}),
+        factors=analysis_value("categorical"),
         fit=lambda w: bool(ANALYSES[w.analysis]["contrasts"]),
     conda:
         "../envs/deseq2.yaml"
@@ -50,6 +50,7 @@ rule deseq2_results:
         shrink=analysis_value("lfc_shrink"),
         min_count=analysis_value("min_count"),
         detection=analysis_value("contrast_detection"),
+        panel_genes=analysis_value("panel_genes"),
     conda:
         "../envs/deseq2.yaml"
     threads: 1
@@ -60,9 +61,9 @@ rule deseq2_results:
 
 
 rule label_shuffle:
-    """Refit the analysis with the contrast factors shuffled among its samples
-    and count genes at the analysis alpha in every contrast. Runs for an
-    analysis with deseq2.label_shuffles above 0."""
+    """For each contrast, refit the analysis with the labels of its two groups
+    shuffled among their samples and count genes at the analysis alpha. Runs
+    for an analysis with deseq2.label_shuffles above 0."""
     input:
         dds="results/{analysis}/deseq2/dds.rds",
     output:
@@ -72,7 +73,6 @@ rule label_shuffle:
         "logs/{analysis}/deseq2/label_shuffle.log",
     params:
         contrasts=analysis_value("contrasts"),
-        factors=lambda w: sorted({c[0] for c in ANALYSES[w.analysis]["contrasts"].values()}),
         shuffles=analysis_value("label_shuffles"),
         alpha=analysis_value("alpha"),
         min_count=analysis_value("min_count"),

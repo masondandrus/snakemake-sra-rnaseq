@@ -183,9 +183,9 @@ def from_gtex_api(region: str, qval: float):
                 f"GTEx API returned {r.status_code} for {url}\n"
                 f"tissue: {region}\n"
                 f"body: {r.text[:400]}\n\n"
-                "The eGene endpoint path is unverified. Either correct it via\n"
-                "annotation eqtl.url, or set source: file with a downloaded\n"
-                "GTEx eGene table."
+                "The service may have moved the eGene endpoint. Give the new\n"
+                "address in the axis's url, or set source: file with a\n"
+                "downloaded GTEx eGene table."
             )
         payload = r.json()
         chunk = payload.get("data", payload if isinstance(payload, list) else [])

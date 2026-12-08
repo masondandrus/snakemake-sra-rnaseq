@@ -12,6 +12,7 @@ suppressPackageStartupMessages({
 })
 
 source(file.path(snakemake@scriptdir, "lib", "results_table.R"))
+source(file.path(snakemake@scriptdir, "lib", "contrast_test.R"))
 
 dds <- readRDS(snakemake@input[["dds"]])
 t2g <- read.delim(snakemake@input[["tx2gene"]], stringsAsFactors = FALSE)
@@ -25,24 +26,22 @@ fraction <- as.numeric(snakemake@params[["detection"]])
 stopifnot(length(contrast) == 3)
 cat("contrast:", paste(contrast, collapse = " / "), "\n")
 
-detection <- contrast_detection(counts(dds), dds[[contrast[1]]], contrast, min_count, fraction)
-cat("detection rule: at least", detection$n_required[1], "samples of the two groups with",
-    min_count, "or more counts; genes left out:", sum(detection$reason == "low_detection"),
-    "; genes with zero counts in one group:", sum(detection$reason == "zero_in_one_group"), "\n")
+panel <- as.character(unlist(snakemake@params[["panel_genes"]]))
+n_all <- nrow(dds)
 model <- attr(dds, "modelMatrix")
 if (is.null(model)) model <- model.matrix(design(dds), as.data.frame(colData(dds)))
 cooks_cutoff <- qf(0.99, ncol(model), ncol(dds) - ncol(model))
 influence <- contrast_influence(assays(dds)[["cooks"]], counts(dds, normalized = TRUE),
                                 dds[[contrast[1]]], contrast, cooks_cutoff)
-dropped <- if (any(!detection$keep)) {
-  results(dds[!detection$keep, ], contrast = contrast, independentFiltering = FALSE)
-} else {
-  NULL
-}
-n_all <- nrow(dds)
-dds <- dds[detection$keep, ]
 
-wald <- results(dds, contrast = contrast, alpha = alpha)
+tested <- test_contrast(dds, contrast, min_count, fraction, alpha)
+detection <- tested$detection
+cat("detection rule: at least", detection$n_required[1], "samples of the two groups with",
+    min_count, "or more counts; genes left out:", sum(detection$reason == "low_detection"), "\n")
+cat("genes with zero counts in one group, tested by likelihood ratio:",
+    sum(detection$reason == "zero_in_one_group"), "\n")
+dds <- tested$kept
+wald <- tested$wald
 final <- wald
 
 if (shrink != "none") {
@@ -65,7 +64,9 @@ if (shrink != "none") {
 }
 cat("shrinkage:", shrink, "\n")
 
-df <- assemble_results(wald, final, sym, dropped = dropped, detection = detection, influence = influence)
+df <- assemble_results(wald, final, sym, dropped = tested$dropped, detection = detection,
+                       influence = influence, lrt = tested$lrt,
+                       base_mean_cutoff = tested$base_mean_cutoff, panel = panel)
 stopifnot(nrow(df) == n_all)
 write.table(df, snakemake@output[["tsv"]], sep = "\t", quote = FALSE, row.names = FALSE)
 
@@ -77,6 +78,9 @@ carried <- significant & df$cooks_outlier
 cat("of these, genes with a Cook's distance above", round(cooks_cutoff, 2), "in one sample:", sum(carried), "\n")
 if (any(carried)) {
   print(df[carried, c("gene_symbol", "padj", "max_cooks", "max_cooks_sample", "top_sample_share")], row.names = FALSE)
+}
+if (length(panel)) {
+  cat("of these, genes of a marker panel that the design holds:", sum(significant & df$in_design_panel), "\n")
 }
 
 png(snakemake@output[["ma"]], width = 1400, height = 1000, res = 200)

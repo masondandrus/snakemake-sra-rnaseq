@@ -18,10 +18,8 @@ validate(config, "../schemas/config.schema.yaml", set_default=False)
 # ---------------------------------------------------------------------------
 # Sample sheet
 #
-# samples.tsv is one row per SRA run. It can be written by hand or generated
-# from the public SRA metadata table in BigQuery:
-#     python workflow/scripts/fetch_sra_metadata.py --study SRP123456
-# See resources/sra_metadata.sql for the query.
+# samples.tsv is one row per SRA run. workflow/scripts/geo_sample_sheet.py
+# builds it from a GEO series matrix and an SRA run table.
 # ---------------------------------------------------------------------------
 samples = pd.read_csv(config["samples"], sep="\t", dtype=str)
 _missing = [c for c in ("run", "sample", "library_layout") if c not in samples.columns]

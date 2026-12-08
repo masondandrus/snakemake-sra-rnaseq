@@ -33,6 +33,10 @@ for (column in names(coldata)) {
 }
 
 design <- as.formula(snakemake@params[["design"]])
+for (term in intersect(all.vars(design), names(coldata))) {
+  cat("design term", term, "is",
+      if (is.factor(coldata[[term]])) paste("categorical with", nlevels(coldata[[term]]), "levels") else "continuous", "\n")
+}
 dds <- DESeqDataSetFromTximport(txi, colData = coldata, design = design)
 
 # Pre-filtering: independent of the design, so it does not bias the test.

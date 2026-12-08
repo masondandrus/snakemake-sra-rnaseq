@@ -6,9 +6,11 @@ Download, trimming and quantification run once and every analysis shares them.
 
 import re
 
+import pandas as pd
+
 RESERVED_NAMES = {"salmon", "qc", "fastq", "trimmed", "scratch"}
 SETTINGS = ("design", "min_count", "min_samples", "alpha", "lfc_shrink", "pca_group",
-            "contrast_detection", "label_shuffles")
+            "contrast_detection", "label_shuffles", "numeric_columns")
 DEFAULT_CONTRAST_DETECTION = 0.75
 METRIC_COLUMNS = (
     "read_pairs", "kept_fraction", "q30_rate", "duplication_rate", "insert_size_peak",
@@ -19,6 +21,13 @@ METRIC_COLUMNS = (
 
 def design_terms(design):
     return set(re.findall(r"[A-Za-z_.][A-Za-z0-9_.]*", design or ""))
+
+
+def holds_numbers(values):
+    """True when R would read the column as numeric."""
+    values = values.dropna().astype(str).str.strip()
+    values = values[(values != "") & (values != "NA")]
+    return bool(len(values)) and bool(pd.to_numeric(values, errors="coerce").notna().all())
 
 
 def _as_list(value):
@@ -117,6 +126,27 @@ def resolve_analyses(config, samples):
                 raise ValueError(
                     f"analysis '{name}', contrast '{label}': no sample has {factor} = {absent}"
                 )
+
+        declared_numeric = {str(k): str(v) for k, v in (settings["numeric_columns"] or {}).items()}
+        unknown = sorted(set(declared_numeric) - set(samples.columns))
+        if unknown:
+            raise ValueError(f"analysis '{name}': numeric_columns names columns that are not in the sample sheet: {unknown}")
+        factors = {str(c[0]) for c in contrasts.values()}
+        undeclared = sorted(
+            term for term in terms & set(samples.columns)
+            if term not in factors and term != subject and term not in declared_numeric
+            and holds_numbers(rows[term])
+        )
+        if undeclared:
+            raise ValueError(
+                f"analysis '{name}': the design term(s) {undeclared} hold numbers and no contrast uses them. "
+                "Say how the model should read each one under deseq2.numeric_columns, for example "
+                f"{{{undeclared[0]}: categorical}} for a batch code or {{{undeclared[0]}: continuous}} for a dose."
+            )
+        settings["categorical"] = sorted(factors | {c for c, kind in declared_numeric.items() if kind == "categorical"})
+        settings["panel_genes"] = sorted({
+            str(gene) for panel in terms & panels for gene in (config.get("marker_panels") or {})[panel]
+        })
 
         if subject and contrasts and subject not in terms and not spec.get("allow_repeated_subjects"):
             counts = rows[subject].value_counts()

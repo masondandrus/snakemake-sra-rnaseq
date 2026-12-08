@@ -63,6 +63,9 @@ rule fasterq_dump_pe:
             --outdir "$tmp"
         pigz -p {threads} -c "$tmp/{wildcards.run}_1.fastq" > {output.r1}
         pigz -p {threads} -c "$tmp/{wildcards.run}_2.fastq" > {output.r2}
+        if [ -s "$tmp/{wildcards.run}.fastq" ]; then
+            echo "reads without a mate, not used: $(( $(wc -l < "$tmp/{wildcards.run}.fastq") / 4 ))"
+        fi
         rm -rf "$tmp"
         ) > {log} 2>&1
         """
