@@ -82,6 +82,10 @@ if (any(carried)) {
 if (length(panel)) {
   cat("of these, genes of a marker panel that the design holds:", sum(significant & df$in_design_panel), "\n")
 }
+collapsed <- significant & df$test == "wald" & !is.na(df$log2FoldChange) &
+  abs(df$log2FoldChange) < 0.1 * abs(df$log2FoldChange_unshrunk)
+cat("of these, genes whose shrunken fold change is under a tenth of the unshrunken one:", sum(collapsed),
+    if (any(collapsed)) paste0("(", paste(df$gene_symbol[collapsed], collapse = ", "), ")") else "", "\n")
 
 png(snakemake@output[["ma"]], width = 1400, height = 1000, res = 200)
 plotMA(final, alpha = alpha, main = paste(contrast[2], "vs", contrast[3]))

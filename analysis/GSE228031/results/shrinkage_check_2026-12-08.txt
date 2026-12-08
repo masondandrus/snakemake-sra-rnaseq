@@ -1,0 +1,213 @@
+
+ BLA_adjusted HS vs SS 
+genes with |Wald statistic| > 4: 5 
+apeglm prior scale estimated from the data: 0.0141 
+apeglm_adaptive keeps under 10% of the estimate for 1 of those genes
+apeglm_default_prior keeps under 10% of the estimate for 0 of those genes
+ashr keeps under 10% of the estimate for 0 of those genes
+    gene baseMean  stat unshrunk apeglm_adaptive apeglm_default_prior   ashr
+   Adss1    158.4 -5.16   -1.133          -0.005               -1.077 -0.983
+ Bcl2l12     29.1 -4.48   -1.033          -0.916               -0.975 -0.419
+    Igf2    762.8 -4.47   -0.763          -0.677               -0.748 -0.321
+
+ BLA H24 vs S24 
+genes with |Wald statistic| > 4: 32 
+apeglm prior scale estimated from the data: 0.0196 
+apeglm_adaptive keeps under 10% of the estimate for 1 of those genes
+apeglm_default_prior keeps under 10% of the estimate for 0 of those genes
+ashr keeps under 10% of the estimate for 0 of those genes
+          gene baseMean  stat unshrunk apeglm_adaptive apeglm_default_prior
+          Prlr    867.0  4.93    3.014           2.735                2.143
+         Xlr3a     32.0  4.90    1.654           1.501                1.372
+     Rab11fip1    167.4  4.78    1.543           1.395                1.335
+          Ucp2    316.1  4.76    1.263           1.138                1.126
+       Slc16a9    126.1  4.74    1.685           1.515                1.489
+           A2m    100.9  4.59    3.290           2.929                2.373
+         Ccnd3    452.4  4.53    0.683           0.607                0.650
+         Il1r1    158.3  4.51    1.010           0.897                0.905
+         Csrp2    100.0  4.31    1.188           1.040                1.093
+       Carmil1    639.6 -4.29   -0.580          -0.511               -0.549
+          Tc2n     31.9  4.27    3.716           3.224                2.643
+         H2-Aa     53.6  4.25    1.978           1.722                1.676
+         Loxl2     31.5  4.24    2.081           1.810                1.817
+           Bsg   9192.6  4.24    0.443           0.388                0.436
+         Cd59a    140.7  4.23    1.671           1.454                1.406
+        Hba-a1   1522.6  4.20    0.784           0.694                0.807
+        Lrrc78     21.6  4.19    2.301           1.992                2.005
+          Cd74    156.8  4.19    1.849           1.605                1.633
+       Gm11508     60.4  4.18    0.871           0.756                0.782
+       Gramd1c     41.3  4.16    1.037           0.899                0.988
+        Hbb-bs   2247.7  4.13    0.929           0.798                0.953
+          Rdh5    195.4  4.11    2.720           2.337                2.328
+           Ace   1296.1  4.11    1.833           1.581                1.600
+         Tor4a     77.2  4.10    0.830           0.715                0.802
+        Phyhd1    133.8  4.10    0.844           0.724                0.790
+          Gbp3     98.7  4.04    0.922           0.790                0.941
+         Cep41    227.7  4.04    0.560           0.479                0.536
+        Antxr1    289.1  4.03    0.800           0.684                0.771
+          Sspo     62.7  4.02    1.381           1.180                1.158
+         Myocd     19.1 -4.01   -2.346          -0.003               -1.774
+         Vstm4     65.1  4.01    1.178           1.007                1.014
+        Adgra3    555.0  3.98    0.883           0.754                0.855
+         Glis3    187.3  3.98    0.906           0.771                0.854
+       Slc12a4    512.7  3.97    0.950           0.809                0.920
+        Glb1l2     28.7  3.96    2.070           1.753                1.945
+       Cracr2b     40.4  3.96    1.142           0.968                1.039
+       Ppp1r3b     40.5  3.95    1.893           1.600                1.626
+        Igfbp2    793.4  3.94    2.149           1.813                1.842
+     Serpinb1b     42.1  3.93    1.875           1.583                1.667
+       Aldh3b1     89.2  3.93    0.773           0.656                0.752
+          Rest    260.5  3.92    0.540           0.458                0.525
+          Bst2     50.6  3.92    1.664           1.403                1.451
+         Rab20     23.5  3.91    2.665           2.237                2.185
+        Ahcyl2   3847.8  3.91    0.569           0.476                0.541
+        Flvcr2    107.9  3.89    1.692           1.423                1.551
+          Igf2    762.8  3.89    1.960           1.641                1.698
+         Morn1    299.7  3.88    0.509           0.429                0.502
+        Agtrap    247.2  3.87    0.811           0.681                0.762
+         Cldn1    130.6  3.86    2.287           1.904                1.771
+            Kl   1270.1  3.86    2.794           2.328                2.282
+       Slc7a10    564.9  3.86    0.641           0.538                0.621
+            F5    467.5  3.84    3.144           2.611                2.615
+      Itpripl1    108.5  3.84    1.417           1.184                1.312
+        Elovl7    370.5  3.84    1.334           1.115                1.273
+       Tspan33    580.1  3.81    0.703           0.588                0.668
+          Drc7    235.2  3.81    2.297           1.904                2.098
+        H2-Ab1     57.8  3.80    1.713           1.423                1.489
+        Nipal2    201.2  3.80    0.777           0.647                0.722
+        Cryzl2    172.1  3.79    0.617           0.513                0.597
+         Trpm3   5066.3  3.79    1.236           1.025                1.158
+           Dsp     62.0  3.79    2.597           2.146                2.389
+         Loxl1     53.4  3.78    1.721           1.425                1.441
+       Slc38a3    928.3  3.78    0.689           0.574                0.681
+           Rd3     22.2  3.77    2.556           2.105                2.220
+         Clic6    827.4  3.77    2.553           2.108                2.191
+      Lgals3bp    376.0  3.76    0.866           0.717                0.839
+       Gm37776     13.3  3.76    1.520           1.260                1.131
+          Mlf1     34.6  3.75    1.838           1.515                1.661
+       Gm61234     81.7  3.74    0.772           0.637                0.688
+         Enpp2  16631.8  3.74    2.574           2.115                2.160
+       Gm26944     24.8  3.73    1.107           0.916                0.910
+         Car14    204.3  3.72    1.688           1.383                1.509
+    St6galnac2     98.2  3.72    1.372           1.128                1.196
+          Fbn1    235.8  3.72    0.737           0.607                0.734
+         Fbln1    125.9  3.72    1.193           0.980                1.041
+        Col3a1     64.6  3.71    1.533           1.255                1.239
+         Abcc4    357.2  3.71    0.584           0.481                0.558
+ 9530068E07Rik   1872.1  3.69    0.225           0.188                0.224
+       Gm32468     16.9  3.69    2.095           1.707                1.930
+       Ppfibp2    206.2  3.68    0.940           0.775                0.866
+        Fam13b   2403.8 -3.68   -0.285          -0.234               -0.283
+        Tuba1c    103.4  3.68    2.448           1.989                2.167
+        Tm6sf1    211.5 -3.68   -0.522          -0.429               -0.510
+         Lrp10    760.4  3.67    0.486           0.400                0.479
+   ashr
+  1.994
+  1.434
+  1.347
+  1.147
+  1.431
+  1.693
+  0.647
+  0.925
+  1.025
+ -0.529
+  0.984
+  1.374
+  1.385
+  0.389
+  1.260
+  0.692
+  1.352
+  1.293
+  0.759
+  0.877
+  0.790
+  1.163
+  1.226
+  0.705
+  0.715
+  0.756
+  0.461
+  0.659
+  1.015
+ -1.119
+  0.908
+  0.703
+  0.718
+  0.746
+  1.089
+  0.860
+  1.074
+  1.052
+  1.054
+  0.601
+  0.408
+  1.025
+  0.873
+  0.430
+  1.001
+  1.009
+  0.368
+  0.602
+  0.918
+  0.747
+  0.471
+  0.590
+  0.890
+  0.864
+  0.497
+  0.833
+  0.906
+  0.546
+  0.426
+  0.793
+  0.713
+  0.885
+  0.473
+  0.703
+  0.699
+  0.583
+  0.835
+  0.845
+  0.512
+  0.655
+  0.693
+  0.812
+  0.772
+  0.478
+  0.717
+  0.788
+  0.364
+  0.085
+  0.721
+  0.580
+ -0.124
+  0.621
+ -0.306
+  0.276
+
+ NAc_adjusted H24 vs S24 
+genes with |Wald statistic| > 4: 15 
+apeglm prior scale estimated from the data: 0.0255 
+apeglm_adaptive keeps under 10% of the estimate for 2 of those genes
+apeglm_default_prior keeps under 10% of the estimate for 0 of those genes
+ashr keeps under 10% of the estimate for 1 of those genes
+    gene baseMean  stat unshrunk apeglm_adaptive apeglm_default_prior   ashr
+  Nbeal2    495.5 -5.58   -0.832          -0.776               -0.801 -0.654
+   Efnb2   2781.9 -5.14   -0.375          -0.345               -0.372 -0.336
+     Ak5   1831.8 -4.71   -0.491          -0.442               -0.484 -0.387
+ Pik3c2a   1744.6  4.65    0.286           0.257                0.284  0.206
+     Myb     25.3 -4.44   -2.214          -0.006               -1.760 -0.031
+
+ NAc_adjusted HH vs SS 
+genes with |Wald statistic| > 4: 6 
+apeglm prior scale estimated from the data: 0.00788 
+apeglm_adaptive keeps under 10% of the estimate for 4 of those genes
+apeglm_default_prior keeps under 10% of the estimate for 0 of those genes
+ashr keeps under 10% of the estimate for 6 of those genes
+   gene baseMean  stat unshrunk apeglm_adaptive apeglm_default_prior   ashr
+ Ifnar2    358.2 -4.82   -0.455          -0.410               -0.443  0.000
+  Zbtb1    459.0 -4.68   -0.322          -0.289               -0.319 -0.001
+  Cdkl4    246.2 -4.56   -0.544          -0.003               -0.544  0.000
+ Litchi     17.0 -4.42   -1.457          -0.001               -1.303  0.000

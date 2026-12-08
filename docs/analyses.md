@@ -239,6 +239,23 @@ the log lists them. In GSE228031 the flag marks two of the 13 genes of the
 adjusted models, the same two that inspection of single libraries had found
 (`docs/studies/GSE228031.md`).
 
+## Shrunken fold changes of zero
+
+`log2FoldChange` holds the shrunken estimate and `log2FoldChange_unshrunk`
+the fitted one. The test, its p-value and its adjusted p-value come from the
+unshrunken fit, so a gene can pass the threshold and still have a shrunken
+fold change of zero.
+
+apeglm learns the width of its prior from all genes of the contrast. In a
+contrast where almost no gene responds, that width becomes very small (0.008
+to 0.026 in GSE228031, against 1 for apeglm's default prior), and an isolated
+strong statistic can be shrunk to zero. In GSE228031 this happened to 4 of 13
+genes at adjusted p < 0.05; with the default prior each kept 76% to 100% of
+its estimate. The log of each contrast names the genes at the threshold whose
+shrunken fold change is under a tenth of the unshrunken one. Read such a gene
+as one that the data-adaptive prior does not support, and check it against
+the shuffled labels below.
+
 ## Shuffled labels
 
 `deseq2.label_shuffles: N` (or the same key inside one analysis) refits the
