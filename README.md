@@ -7,13 +7,13 @@ A Snakemake workflow that takes a public Sequence Read Archive (SRA) study from 
 What it checks, beyond running the tools:
 
 - **The configuration and the sample sheet, before any job runs.** Both are validated against schemas. A misspelled setting stops the run with its name in the message, where it would otherwise be ignored and the default used.
-- **The design, before any job runs.** A model that would treat two samples of one animal as independent stops the workflow, as does a contrast level with no samples or a design term that does not exist.
+- **The design, before any job runs.** A model that would treat two samples of one animal as independent stops the workflow, as does a contrast level with no samples, a design term that does not exist, or a column of numbers in the design that the configuration has not declared as categorical or continuous.
 - **Technical and tissue structure.** Each analysis regresses its leading principal components on every sample-sheet column, every library metric, and every marker-gene panel the configuration declares, so a batch or a dissection difference is named instead of left for the reader to find.
-- **Genes the test cannot handle.** A gene absent from every sample of one group, or present in too few samples of a contrast, is left out of that contrast's test and keeps its row with the reason.
+- **Genes the Wald test cannot handle.** A gene present in too few samples of a contrast is left out of that contrast's test and keeps its row with the reason. A gene absent from every sample of one group gets a likelihood ratio test, because the Wald statistic fails for such a gene.
 - **Results that rest on one library.** Each results table gives Cook's distance per contrast and the largest share of a gene's counts held by one library, and flags a gene above DESeq2's threshold.
-- **The dataset's own background.** On request the workflow refits each model with shuffled labels and reports how many genes those refits give, so a short gene list can be compared with what chance produces in the same data.
+- **The dataset's own background.** On request the workflow refits each model with the labels of a contrast's two groups shuffled, and reports how many genes those refits give, so a short gene list can be compared with what chance produces in the same data.
 - **Co-expression without the covariates.** The network is built after the design's covariates are removed from the expression values, so modules do not rebuild a batch or a tissue signal.
-- **Every gene accounted for.** Results tables hold every modeled gene with a status for each missing adjusted p-value, and evidence axes distinguish "negative" from "could not be evaluated".
+- **Every gene accounted for.** Results tables hold every modeled gene, the test it got, and a status for each missing adjusted p-value.
 
 On a published 101-library study this found a tissue-composition confound that accounts for all 84 genes of one contrast ([case study](#case-study-heroin-self-administration-in-two-brain-regions-gse228031)).
 
@@ -29,9 +29,11 @@ transcript quantifications
 gene count matrix
    ↓  DESeq2 (+ apeglm LFC shrinkage)
 results tables, MA plots, PCA, MultiQC report
-   ↓  fgsea, WGCNA, region-matched eQTL, GWAS Catalog
-convergence table + HTML report
+   ↓  fgsea, WGCNA
+enrichment tables, co-expression modules, HTML report
 ```
+
+Three parts of the repository are [experimental](#experimental): a table that joins differential expression with eQTL and GWAS gene lists, a sample-sheet query for BigQuery, and label curation with a language model.
 
 ## Quickstart
 
@@ -52,7 +54,154 @@ snakemake --use-conda --cores 16
 
 Shared outputs land in `results/qc/` (`multiqc_report.html`, `library_metrics.tsv`) and `results/salmon/`. Each analysis writes under `results/<analysis>/`: `counts/gene_counts.tsv`, `deseq2/*.results.tsv`, `deseq2/pc_associations.tsv`, enrichment tables, and one HTML report per contrast. A configuration without an `analyses` block has one analysis, `main`.
 
-## Building the sample sheet with SQL
+## Building the sample sheet from GEO
+
+`workflow/scripts/geo_sample_sheet.py` builds a sample sheet from two public
+files, a GEO series matrix and an SRA run table. Every `key: value` sample
+characteristic becomes a column, and the script assigns no label itself. It
+needs no Google Cloud project and no API key. `docs/studies/GSE228031.md` shows
+the command for a 305-sample study.
+
+## More than one analysis from one study
+
+A study often holds samples that one model must not mix: two tissues from the
+same animals, two cohorts, two time courses. The `analyses` block gives each
+subset its own design and contrasts, while download, trimming and
+quantification run once:
+
+```yaml
+subject_column: "mouse_id"
+
+analyses:
+  BLA:
+    subset: {brain_region: "BLA"}
+  NAc:
+    subset: {brain_region: "NAc"}
+    design: "~ batch + group"
+  all_libraries:
+    contrasts: {}            # counts and diagnostics, no model
+    pca_group: "brain_region"
+```
+
+With `subject_column` set, the workflow stops before any job runs when an
+analysis with contrasts holds two samples of one subject and its design has no
+term for that column. Each analysis also screens its first five principal
+components against every sample-sheet column and every library metric (mapping
+rate, decoy fraction, duplication, insert size, ribosomal and mitochondrial
+share). [docs/analyses.md](docs/analyses.md) has the details.
+
+## Design decisions
+
+**Selective alignment with a decoy-aware index.** Salmon's decoy-aware selective alignment reduces spurious mappings from unannotated genomic sequence, which otherwise inflate abundance for a subset of transcripts (Srivastava et al., 2020). The cost is a genome-sized index build; the benefit is quantification that holds up on experimental rather than simulated data.
+
+**`countsFromAbundance = "lengthScaledTPM"`.** Corrects for differences in average transcript length across samples while producing values on a count scale, so DESeq2's negative binomial assumptions still hold. The alternative, the original counts with an offset for transcript length, is what tximport passes to DESeq2 by default and is equally valid. This workflow uses length-scaled counts because the exported count matrix then carries the correction by itself: the label-shuffle refits, the marker scores and the co-expression network all start from that one matrix.
+
+**prefetch before fasterq-dump.** Streaming `fasterq-dump` directly against NCBI is the usual cause of silently truncated FASTQ files on large studies. `prefetch` is resumable, and the rule carries `retries: 3`.
+
+**Layout-aware rule pairs rather than a checkpoint.** Paired- and single-end runs are handled by separate rules with distinct output patterns, so the DAG resolves statically from the sample sheet. Mixed-layout studies work without special handling.
+
+**Intermediate FASTQs are `temp()`.** Raw and trimmed reads are deleted once consumed. A 40-sample study stays in the tens of GB rather than hundreds.
+
+**Per-rule conda environments, with exact pins.** Each rule declares its own environment (`workflow/envs/`), so the salmon and R toolchains never have to co-resolve. Every environment file has a pin file for 64-bit Linux beside it (`<name>.linux-64.pin.txt`): the exact builds and checksums of every package in the environments that produced the GSE228031 results, 1,018 packages across eight environments. On 64-bit Linux Snakemake creates each environment from its pin file without solving. On other platforms it solves the environment file, which pins the main tools to a minor release. After a change to an environment file, `snakedeploy pin-conda-envs workflow/envs/<name>.yaml` writes a new pin file; a unit test fails while the two disagree.
+
+## Case study: heroin self-administration in two brain regions (GSE228031)
+
+Browne et al. (2023) sequenced six brain regions from 51 male mice after heroin or saline self-administration. This workflow processed two of the regions, basolateral amygdala and nucleus accumbens: 101 paired-end libraries, from SRA download to reports, on one desktop. [docs/studies/GSE228031.md](docs/studies/GSE228031.md) has every number and the configuration; `analysis/GSE228031/` has the comparison script and its output.
+
+| | |
+|---|---|
+| Libraries | 101 of 101 quantified; read-pair counts equal to the archive's in all 101 |
+| Reads | 4.0 billion pairs in, 3.0 billion mapped; median salmon mapping rate 84.1% |
+| Quantification | 608 jobs, 12 h 18 min on 32 threads, no failed job |
+| Analyses | each region with a plain and an adjusted design, plus one descriptive analysis over all libraries |
+| Label check | every library groups with its labeled region |
+
+**A dissection confound.** With the design `~ group`, 84 amygdala genes separate heroin from saline 24 hours after the last session. The component screen showed why. The first principal component (30% of variance) follows a choroid plexus marker panel at r = 0.96, `Ttr` spans 18 to 16,920 transcripts per million across the 50 libraries, and the heroin group has the highest mean panel score. Of the 84 genes, 81% track the panel score. With the score in the model, none of the 84 remains. Olney et al. (2022) describe this contamination and recommend modeling the marker genes.
+
+**Genes the Wald test cannot handle.** In the first results, 19 of 120 gene-contrast pairs at adjusted p < 0.05 had zero counts in every sample of one group and counts in one to four samples of the other, with log2 fold changes of 19 to 44. DESeq2 1.42.0 reproduces this on simulated counts. The detection rule now leaves a gene with too few detected samples out of the test, and a gene at zero in one whole group gets a likelihood ratio test: one such gene has a Wald p-value of 7e-32 and a likelihood ratio p-value of 0.037. Without these rules, models with labels shuffled over all six groups gave genes at adjusted p < 0.05 in 156 of 160 contrasts; with the rules of version 1.0.0, in 48 of 160.
+
+**What remains.** Genes at adjusted p < 0.05:
+
+| Contrast | Amygdala, `~ group` | Amygdala, adjusted | Accumbens, `~ group` | Accumbens, adjusted |
+|---|---|---|---|---|
+| Heroin vs. saline, 24 h | 84 | 0 | 5 | 5 |
+| Saline history, heroin challenge | 0 | 0 | 0 | 0 |
+| Heroin history, saline challenge | 1 | 3 | 0 | 0 |
+| Heroin history, heroin challenge | 0 | 1 | 4 | 4 |
+
+The last three contrasts are measured 30 days after self-administration, against mice with a saline history and a saline challenge. In the adjusted models, 3.8% to 6.6% of p-values fall below 0.05 in each contrast.
+
+**No single gene is a finding.** Of the 13 adjusted hits, two rest on a single library each (the `cooks_outlier` column flags both), two sit at adjusted p = 0.0497, and four lose their fold change under shrinkage for a reason that is still open. The accumbens contrast of heroin against saline at 24 hours is the most stable list: it keeps 4 or 5 of its 5 genes when a library is removed or a technical covariate is recoded. With the labels of that contrast shuffled between its two groups, 8 of 24 refits still report a gene and 1 reports five, so the list does not stand clearly above the background of this dataset. Version 1.0.0 shuffled labels over all six groups and made the list look stronger (0 of 20 refits); that shuffle moves samples between the 24-hour and the 30-day cohorts. The study notes hold each check.
+
+**Dissection or drug effect.** `Ttr` spans 18 to 7,929 transcripts per million in the 15 amygdala libraries from saline groups alone. Every group holds mostly clean dissections and a few contaminated ones; 5 of the 11 libraries of the heroin group lie above 6,000 and 6 lie in the range of the controls. A drug effect on the choroid plexus would have raised all eleven. The data cannot exclude such an effect.
+
+**Against the deposited tables.** The authors deposited full DESeq2 output and called genes at nominal p < 0.05 with a fold change beyond 30%, as their paper states. The two pipelines agree on direction for 90% to 98% of those genes, and their Wald statistics correlate 0.59 to 0.79. The authors' own adjusted p-values keep 40 of their 2,983 gene-contrast pairs in these two regions, and 32 of the 40 are in the amygdala contrast above. The choroid plexus signal is in their own expression table: their panel score correlates 0.996 with this workflow's, mouse by mouse, and 76% of their 834 genes for that contrast track it. The nucleus accumbens serves as a negative control: none of their 318 genes for the same contrast tracks the score. In their tables for the other five regions, no marker gene of the panel is higher in the heroin group at p < 0.05; in the amygdala all nine are, by 6- to 10-fold. The paper's main text does not mention the choroid plexus. It reports that this amygdala contrast gives more genes than any other region, that the regulation is mostly upward, and that the genes are non-neuronal and enriched for extracellular-matrix processes. A larger share of choroid plexus tissue in those dissections would produce the same observations; the data cannot separate that from a drug effect on the choroid plexus.
+
+Limits of the case study: two of six regions; the adjustment terms were chosen after looking at the data, which is why both designs are reported; gene-set results were not examined for the same confounds.
+
+## Small study, end to end (GSE42805)
+
+The workflow was first run from raw SRA downloads on GSE42805 ([Feng et al. 2014](https://pubmed.ncbi.nlm.nih.gov/24758366/); chronic cocaine vs. saline, mouse nucleus accumbens, 3 vs. 3, single-end) on a laptop in July 2026 and on a clean desktop install in November 2026 (Snakemake 9.27.1, WSL2 Ubuntu).
+
+| | Clean desktop, November 2026 |
+|---|---|
+| Salmon mapping rate | 81.4% to 85.4% |
+| Genes in the model | 24,295, all kept in the results table |
+| Genes at adjusted p < 0.05 | 26 (27 on the laptop in July) |
+| Gene sets at adjusted p < 0.05 | 64 (7 Hallmark, 57 GO biological process), ranking by Wald statistic |
+| Differentially expressed genes with a human eQTL | 8 of the 18 evaluable genes; 8.2 expected by chance (odds ratio 0.96, p = 0.62) |
+
+- **It is a test that the workflow runs end to end and reproduces.** The contrast is weak: the samples do not separate by condition, and 26 genes pass the threshold. Run-to-run p-values differ by at most 1.9e-6.
+- **The enrichment count depends on the ranking.** An earlier ranking, the sign of the fold change times -log10(p), gave 14 sets. The Wald statistic gives 64, led by energy metabolism terms. Neither list is interpreted at this sample size.
+- **The convergence table is uninformative here,** and the overlap test says so: 8 shared genes against 8.2 expected.
+- **The co-expression step did not run on six samples.** It ran for the first time on GSE228031 (50 and 51 samples, 11 and 13 modules).
+
+The clean install found five defects that the development machine had hidden: an `r-wgcna` version pin that no longer resolved, the retirement of GWAS Catalog REST API v1, two wrong trait identifiers in the default configuration, a null-default operator missing in R 4.3, and a report rule that silently dropped the enrichment plot.
+
+## Experimental
+
+The three parts below run and have unit tests. None has been checked on real data to the standard of the rest of the workflow, and none is needed for the results above.
+
+| Part | What is missing |
+|---|---|
+| Multi-evidence convergence | The eQTL and GWAS axes have no background gene set, so the overlap test treats every gene as equally likely to be on them. Both read live services. The one real run (GSE42805) gave 8 shared genes against 8.2 expected. |
+| Sample sheet from BigQuery | Needs a Google Cloud project. Not run since the first version of the workflow. |
+| Label curation with a language model | Tested with a stand-in for the model. Never used on a real study. |
+
+### Multi-evidence convergence
+
+A DESeq2 result gives you a ranked list and nowhere obvious to start. The
+optional annotation module narrows it by asking which genes are named by more
+than one kind of evidence: differential expression, hub status in a
+co-expression module associated with the contrast, a cis-eQTL in the matched
+tissue, and mapping to a GWAS variant for a relevant trait. Module association
+is fitted on the module eigengenes with the DESeq2 design formula and the same
+numerator and denominator as the contrast, and corrected across modules.
+
+The axes are declared in config rather than hardcoded, and normalised to a
+common contract, so a fifth line of evidence — differential ATAC peaks, CUT&RUN
+targets, a druggable-genome list — is a config entry rather than a code change.
+The same type can appear more than once; two brain regions is two eQTL axes.
+
+Output is one row per gene with an `evidence` string (`DEG|eQTL|GWAS`), the
+supporting statistic from each axis, and an UpSet plot of the intersections.
+
+eQTLs come from GTEx by default; RatGTEx is a one-line switch and covers the
+regions the addiction literature actually uses (NAcc, IL, PL, OFC, LHb, pVTA,
+RMTg, BLA). GWAS comes from the NHGRI-EBI Catalog. Both are cached under
+`resources/annotation/` with a provenance record of source URL, retrieval date,
+and thresholds.
+
+Two things the module is careful about. WGCNA is unreliable below roughly 15
+samples, so under `annotation.wgcna.min_samples` the rule writes an empty hub
+table and records why, and convergence reports how many axes it actually had —
+a missing axis is honest, a fabricated one is not. And the evidence count is a
+prioritisation heuristic, not a statistic: the axes are correlated, and eQTL
+and GWAS naming the same gene is shared gene identity, not colocalisation.
+
+Details and configuration in [docs/convergence.md](docs/convergence.md).
+
+### Building the sample sheet with SQL
 
 The SRA's metadata is queryable in BigQuery (`nih-sra-datastore.sra.metadata`), so run accessions, library layout, and submitter sample attributes can be pulled with a query instead of clicked out of the Run Selector. `resources/sra_metadata.sql` does this and normalises the result into the four columns the workflow requires: `run`, `sample`, `condition`, `library_layout`.
 
@@ -62,15 +211,7 @@ The catch worth knowing: sample attributes are submitter-defined key/value pairs
 python workflow/scripts/fetch_sra_metadata.py --study SRP123456 --audit
 ```
 
-## Sample sheets from GEO, without an account
-
-`workflow/scripts/geo_sample_sheet.py` builds a sample sheet from two public
-files, a GEO series matrix and an SRA run table. Every `key: value` sample
-characteristic becomes a column, and the script assigns no label itself. It
-needs no Google Cloud project and no API key. `docs/studies/GSE228031.md` shows
-the command for a 305-sample study.
-
-## LLM-assisted sample sheet curation (optional)
+### LLM-assisted sample sheet curation
 
 `workflow/scripts/curate_samples.py` uses the Claude API to propose `condition`
 assignments from submitter free text — the cases the SQL `COALESCE` block cannot
@@ -122,140 +263,16 @@ the sample sheet.
 
 Cost is a few cents per study at current API rates.
 
-## More than one analysis from one study
-
-A study often holds samples that one model must not mix: two tissues from the
-same animals, two cohorts, two time courses. The `analyses` block gives each
-subset its own design and contrasts, while download, trimming and
-quantification run once:
-
-```yaml
-subject_column: "mouse_id"
-
-analyses:
-  BLA:
-    subset: {brain_region: "BLA"}
-  NAc:
-    subset: {brain_region: "NAc"}
-    design: "~ batch + group"
-  all_libraries:
-    contrasts: {}            # counts and diagnostics, no model
-    pca_group: "brain_region"
-```
-
-With `subject_column` set, the workflow stops before any job runs when an
-analysis with contrasts holds two samples of one subject and its design has no
-term for that column. Each analysis also screens its first five principal
-components against every sample-sheet column and every library metric (mapping
-rate, decoy fraction, duplication, insert size, ribosomal and mitochondrial
-share). [docs/analyses.md](docs/analyses.md) has the details.
-
-## Design decisions
-
-**Selective alignment with a decoy-aware index.** Salmon's decoy-aware selective alignment reduces spurious mappings from unannotated genomic sequence, which otherwise inflate abundance for a subset of transcripts (Srivastava et al., 2020). The cost is a genome-sized index build; the benefit is quantification that holds up on experimental rather than simulated data.
-
-**`countsFromAbundance = "lengthScaledTPM"`.** Corrects for differences in average transcript length across samples while producing values on a count scale, so DESeq2's negative binomial assumptions still hold.
-
-**prefetch before fasterq-dump.** Streaming `fasterq-dump` directly against NCBI is the usual cause of silently truncated FASTQ files on large studies. `prefetch` is resumable, and the rule carries `retries: 3`.
-
-**Layout-aware rule pairs rather than a checkpoint.** Paired- and single-end runs are handled by separate rules with distinct output patterns, so the DAG resolves statically from the sample sheet. Mixed-layout studies work without special handling.
-
-**Intermediate FASTQs are `temp()`.** Raw and trimmed reads are deleted once consumed. A 40-sample study stays in the tens of GB rather than hundreds.
-
-**Per-rule conda environments, with exact pins.** Each rule declares its own environment (`workflow/envs/`), so the salmon and R toolchains never have to co-resolve. Every environment file has a pin file for 64-bit Linux beside it (`<name>.linux-64.pin.txt`): the exact builds and checksums of every package in the environments that produced the GSE228031 results, 1,018 packages across eight environments. On 64-bit Linux Snakemake creates each environment from its pin file without solving. On other platforms it solves the environment file, which pins the main tools to a minor release. After a change to an environment file, `snakedeploy pin-conda-envs workflow/envs/<name>.yaml` writes a new pin file; a unit test fails while the two disagree.
-
-## Multi-evidence convergence
-
-A DESeq2 result gives you a ranked list and nowhere obvious to start. The
-optional annotation module narrows it by asking which genes are named by more
-than one kind of evidence: differential expression, hub status in a
-co-expression module associated with the contrast, a cis-eQTL in the matched
-tissue, and mapping to a GWAS variant for a relevant trait. Module association
-is fitted on the module eigengenes with the DESeq2 design formula and the same
-numerator and denominator as the contrast, and corrected across modules.
-
-The axes are declared in config rather than hardcoded, and normalised to a
-common contract, so a fifth line of evidence — differential ATAC peaks, CUT&RUN
-targets, a druggable-genome list — is a config entry rather than a code change.
-The same type can appear more than once; two brain regions is two eQTL axes.
-
-Output is one row per gene with an `evidence` string (`DEG|eQTL|GWAS`), the
-supporting statistic from each axis, and an UpSet plot of the intersections.
-
-eQTLs come from GTEx by default; RatGTEx is a one-line switch and covers the
-regions the addiction literature actually uses (NAcc, IL, PL, OFC, LHb, pVTA,
-RMTg, BLA). GWAS comes from the NHGRI-EBI Catalog. Both are cached under
-`resources/annotation/` with a provenance record of source URL, retrieval date,
-and thresholds.
-
-Two things the module is careful about. WGCNA is unreliable below roughly 15
-samples, so under `annotation.wgcna.min_samples` the rule writes an empty hub
-table and records why, and convergence reports how many axes it actually had —
-a missing axis is honest, a fabricated one is not. And the evidence count is a
-prioritisation heuristic, not a statistic: the axes are correlated, and eQTL
-and GWAS naming the same gene is shared gene identity, not colocalisation.
-
-Details and configuration in [docs/convergence.md](docs/convergence.md).
-
-## Case study: heroin self-administration in two brain regions (GSE228031)
-
-Browne et al. (2023) sequenced six brain regions from 51 male mice after heroin or saline self-administration. This workflow processed two of the regions, basolateral amygdala and nucleus accumbens: 101 paired-end libraries, from SRA download to reports, on one desktop. [docs/studies/GSE228031.md](docs/studies/GSE228031.md) has every number and the configuration; `analysis/GSE228031/` has the comparison script and its output.
-
-| | |
-|---|---|
-| Libraries | 101 of 101 quantified; read-pair counts equal to the archive's in all 101 |
-| Reads | 4.0 billion pairs in, 3.0 billion mapped; median salmon mapping rate 84.1% |
-| Quantification | 608 jobs, 12 h 18 min on 32 threads, no failed job |
-| Analyses | each region with a plain and an adjusted design, plus one descriptive analysis over all libraries |
-| Label check | every library groups with its labeled region |
-
-**A dissection confound.** With the design `~ group`, 84 amygdala genes separate heroin from saline 24 hours after the last session. The component screen showed why. The first principal component (30% of variance) follows a choroid plexus marker panel at r = 0.96, `Ttr` spans 18 to 16,920 transcripts per million across the 50 libraries, and the heroin group has the highest mean panel score. Of the 84 genes, 81% track the panel score. With the score in the model, none of the 84 remains. Olney et al. (2022) describe this contamination and recommend modeling the marker genes.
-
-**Genes the Wald test cannot handle.** In the first results, 19 of 120 gene-contrast pairs at adjusted p < 0.05 had zero counts in every sample of one group and counts in one to four samples of the other, with log2 fold changes of 19 to 44. DESeq2 1.42.0 reproduces this on simulated counts. The per-contrast detection rules now leave such genes out of the test and keep them in the table. Without the rules, models with shuffled group labels give genes at adjusted p < 0.05 in 156 of 160 contrasts; with them, in 48 of 160.
-
-**What remains.** Genes at adjusted p < 0.05:
-
-| Contrast | Amygdala, `~ group` | Amygdala, adjusted | Accumbens, `~ group` | Accumbens, adjusted |
-|---|---|---|---|---|
-| Heroin vs. saline, 24 h | 84 | 0 | 5 | 5 |
-| Saline history, heroin challenge | 0 | 0 | 0 | 0 |
-| Heroin history, saline challenge | 1 | 3 | 0 | 0 |
-| Heroin history, heroin challenge | 0 | 1 | 4 | 4 |
-
-The last three contrasts are measured 30 days after self-administration, against mice with a saline history and a saline challenge. In the adjusted models, 3.8% to 6.6% of p-values fall below 0.05 in each contrast. Two of the 13 adjusted hits rest on a single library each; the `cooks_outlier` column of the results table flags both, and the study notes list them. The label-shuffle rule refitted each adjusted model 20 times. Three of the four contrasts with genes sit inside the shuffled range: shuffled labels gave at least as many genes in 4, 7, and 2 of 20 refits. The fourth, heroin against saline at 24 hours in the accumbens, gives 5 genes where no refit gave more than 2. That is one contrast of eight, which chance alone produces about one time in three, and one of the five genes, `Myb`, rests on a single library.
-
-**Against the deposited tables.** The authors deposited full DESeq2 output and called genes at nominal p < 0.05 with a fold change beyond 30%, as their paper states. The two pipelines agree on direction for 90% to 98% of those genes, and their Wald statistics correlate 0.59 to 0.79. The authors' own adjusted p-values keep 40 of their 2,983 gene-contrast pairs in these two regions, and 32 of the 40 are in the amygdala contrast above. The choroid plexus signal is in their own expression table: their panel score correlates 0.996 with this workflow's, mouse by mouse, and 76% of their 834 genes for that contrast track it. The nucleus accumbens serves as a negative control: none of their 318 genes for the same contrast tracks the score. In their tables for the other five regions, no marker gene of the panel is higher in the heroin group at p < 0.05; in the amygdala all nine are, by 6- to 10-fold. The paper's main text does not mention the choroid plexus. It reports that this amygdala contrast gives more genes than any other region, that the regulation is mostly upward, and that the genes are non-neuronal and enriched for extracellular-matrix processes. A larger share of choroid plexus tissue in those dissections would produce the same observations; the data cannot separate that from a drug effect on the choroid plexus.
-
-Limits of the case study: two of six regions; the adjustment terms were chosen after looking at the data, which is why both designs are reported; gene-set results were not examined for the same confounds.
-
-## Small-study validation (GSE42805)
-
-The workflow was first run from raw SRA downloads on GSE42805 ([Feng et al. 2014](https://pubmed.ncbi.nlm.nih.gov/24758366/); chronic cocaine vs. saline, mouse nucleus accumbens, 3 vs. 3, single-end) on a laptop in July 2026 and on a clean desktop install in November 2026 (Snakemake 9.27.1, WSL2 Ubuntu).
-
-| | Clean desktop, November 2026 |
-|---|---|
-| Salmon mapping rate | 81.4% to 85.4% |
-| Genes in the model | 24,295, all kept in the results table |
-| Genes at adjusted p < 0.05 | 26 (27 on the laptop in July) |
-| Gene sets at adjusted p < 0.05 | 64 (7 Hallmark, 57 GO biological process), ranking by Wald statistic |
-| Differentially expressed genes with a human eQTL | 8 of the 18 evaluable genes; 8.2 expected by chance (odds ratio 0.96, p = 0.62) |
-
-- **It is a test that the workflow runs end to end and reproduces.** The contrast is weak: the samples do not separate by condition, and 26 genes pass the threshold. Run-to-run p-values differ by at most 1.9e-6.
-- **The enrichment count depends on the ranking.** An earlier ranking, the sign of the fold change times -log10(p), gave 14 sets. The Wald statistic gives 64, led by energy metabolism terms. Neither list is interpreted at this sample size.
-- **The convergence table is uninformative here,** and the overlap test says so: 8 shared genes against 8.2 expected.
-- **The co-expression step did not run on six samples.** It ran for the first time on GSE228031 (50 and 51 samples, 11 and 13 modules).
-
-The clean install found five defects that the development machine had hidden: an `r-wgcna` version pin that no longer resolved, the retirement of GWAS Catalog REST API v1, two wrong trait identifiers in the default configuration, a null-default operator missing in R 4.3, and a report rule that silently dropped the enrichment plot.
-
 ## Limits
 
 - The workflow does not merge several runs of one library; it stops when a sample name occurs on more than one run.
 - The pin files cover 64-bit Linux only.
 - The reference is fixed to GENCODE release M39 by its addresses. The gene sets come from the `msigdbr` package, pinned at 25.1.1, and the enrichment log records the MSigDB release that the package reports. The eQTL axis reads a live service: its provenance file records the release that the service reports, but the workflow cannot request a specific release.
-- Continuous integration runs the lint check, a dry run, a static check and the Python unit tests. The R unit tests and the workflow tests on synthetic data run locally.
+- The workflow tests run 11 of the 31 rules, from salmon output to the convergence table, on synthetic counts. No test runs download, trimming, alignment, `apeglm` shrinkage, enrichment or the report; a dry run checks their wiring.
+- Neither study has a complete run at the current version. GSE42805 ran end to end in November 2026 on an earlier version, and the GSE228031 tables come from the runs dated in the study notes.
+- The detection threshold, the marker panels and the adjusted designs were chosen on GSE228031. No held-out dataset has tested them.
 - Interaction contrasts, matched-null tests for the convergence table, and a DESeq2 against edgeR comparison are not implemented.
 - DESeq2 does not replace outlier counts when a design holds a continuous covariate. The results table flags a gene whose Cook's distance exceeds DESeq2's threshold in one sample (`cooks_outlier`); the workflow does not remove it.
-- The metadata curation step with a language model has unit tests and has not been used on a real study.
 
 ## Repository layout
 
@@ -269,8 +286,9 @@ workflow/
   lib/analyses.py        resolves and checks the analyses a configuration declares
   rules/                 download, qc, quant, de
   envs/                  conda environments, one per toolchain, each with a pin file for 64-bit Linux
-  scripts/               tx2gene.py, tximport.R, deseq2_init.R, deseq2_results.R
-                         fetch_sra_metadata.py, curate_samples.py
+  scripts/               one script per rule; lib/ holds the functions that the unit tests cover
+                         geo_sample_sheet.py builds a sample sheet
+                         fetch_sra_metadata.py, curate_samples.py (experimental)
 resources/
   sra_metadata.sql       BigQuery sample-sheet query + attribute audit query
 .github/workflows/ci.yml unit tests, validation tests, lint and dry run under Snakemake 8 and 9;
@@ -291,7 +309,8 @@ resources/
 | `subject_column` | Optional. Column that identifies the animal or donor; guards against a model over repeated subjects. |
 | `marker_panels` | Optional. Gene-symbol lists that mark a tissue or cell type. Each analysis scores its samples on each panel; a design may name a panel. |
 | `deseq2.contrast_detection` | Fraction of the smaller group's size that must reach `min_count`, counted over both groups of a contrast, for a gene to enter that contrast's test. Default 0.75. |
-| `deseq2.label_shuffles` | Number of refits with shuffled labels per analysis. Default 0. |
+| `deseq2.label_shuffles` | Number of refits with shuffled labels per contrast. Default 0; use 100 or more. |
+| `deseq2.numeric_columns` | `{column: categorical}` or `{column: continuous}` for a sample-sheet column of numbers that a design holds and no contrast uses. The workflow stops without it. |
 | `annotation.wgcna.remove_covariates` | Remove design terms that no contrast uses before the network is built. Default true. |
 
 The workflow validates this file against `workflow/schemas/config.schema.yaml`, and each row of the sample sheet against `workflow/schemas/samples.schema.yaml`, before it plans a job. The sample sheet needs the columns `run`, `sample` and `library_layout`; every other column is free. A run that appears twice stops the workflow.
