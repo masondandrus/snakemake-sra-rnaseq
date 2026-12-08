@@ -74,28 +74,60 @@ contrast_influence <- function(cooks, normalized, group, contrast, cutoff) {
   out
 }
 
+# Benjamini-Hochberg over the genes of both tests. `wald` holds DESeq2's
+# results for the genes that got the Wald test: a gene without a padj there
+# failed independent filtering or the Cook's cutoff and stays without one.
+# `lrt` holds baseMean and pvalue of the genes that got the likelihood ratio
+# test, or NULL; they pass the same baseMean cutoff as the Wald genes.
+pooled_padj <- function(wald, lrt = NULL, base_mean_cutoff = 0) {
+  p <- wald$pvalue[!is.na(wald$padj)]
+  names(p) <- rownames(wald)[!is.na(wald$padj)]
+  if (!is.null(lrt) && nrow(lrt)) {
+    pass <- !is.na(lrt$pvalue) & lrt$baseMean >= base_mean_cutoff
+    p <- c(p, stats::setNames(lrt$pvalue[pass], rownames(lrt)[pass]))
+  }
+  stats::p.adjust(p, method = "BH")
+}
+
 padj_status <- function(base_mean, pvalue, padj) {
   ifelse(!is.na(padj), "tested",
     ifelse(base_mean == 0, "no_counts",
       ifelse(is.na(pvalue), "count_outlier", "independent_filtering")))
 }
 
-# dropped:   results for genes left out by contrast_detection, or NULL
+# dropped:   Wald results for genes outside the Wald test, or NULL
 # detection: output of contrast_detection for every gene, or NULL
 # influence: output of contrast_influence for every gene, or NULL
-assemble_results <- function(wald, final, sym, dropped = NULL, detection = NULL, influence = NULL) {
+# lrt:       lrt statistic and pvalue of the genes at zero in one group, or NULL
+# panel:     gene symbols of marker panels that are terms of the design
+assemble_results <- function(wald, final, sym, dropped = NULL, detection = NULL, influence = NULL,
+                             lrt = NULL, base_mean_cutoff = 0, panel = character()) {
   stopifnot(identical(rownames(wald), rownames(final)))
   # A shrunken result has no stat column, so only the two columns that the
   # table takes from `final` are read from it.
   columns <- c("baseMean", "log2FoldChange", "lfcSE", "stat", "pvalue", "padj")
   shrunken <- c("log2FoldChange", "lfcSE")
   wald <- as.data.frame(wald)[, columns]
+  lrt_ids <- character()
+  if (!is.null(lrt) && nrow(lrt)) {
+    lrt_ids <- rownames(lrt)
+    lrt$baseMean <- as.data.frame(dropped)[lrt_ids, "baseMean"]
+  }
+  padj <- pooled_padj(wald, lrt, base_mean_cutoff)
+  stopifnot(length(lrt_ids) > 0 || isTRUE(all.equal(unname(padj), wald$padj[!is.na(wald$padj)])))
   final <- as.data.frame(final)[, shrunken]
   dropped_ids <- character()
   if (!is.null(dropped) && nrow(dropped)) {
     dropped <- as.data.frame(dropped)[, columns]
     dropped$padj <- NA_real_
     dropped_ids <- rownames(dropped)
+    if (length(lrt_ids)) {
+      direction <- sign(dropped[lrt_ids, "log2FoldChange"])
+      direction[is.na(direction) | direction == 0] <- 1
+      dropped[lrt_ids, "stat"] <- direction * sqrt(pmax(lrt$lrt, 0))
+      dropped[lrt_ids, "pvalue"] <- lrt$pvalue
+      dropped[lrt_ids, "lfcSE"] <- NA_real_
+    }
     wald <- rbind(wald, dropped)
     final <- rbind(final, data.frame(log2FoldChange = rep(NA_real_, nrow(dropped)),
                                      lfcSE = NA_real_, row.names = dropped_ids))
@@ -111,18 +143,22 @@ assemble_results <- function(wald, final, sym, dropped = NULL, detection = NULL,
     log2FoldChange_unshrunk = wald$log2FoldChange,
     stringsAsFactors = FALSE
   )
+  df$padj <- unname(padj[df$gene_id])
   df$padj_status <- padj_status(df$baseMean, df$pvalue, df$padj)
-  is_dropped <- df$gene_id %in% dropped_ids
-  df$padj_status[is_dropped] <- if (!is.null(detection) && "reason" %in% names(detection)) {
-    detection[df$gene_id[is_dropped], "reason"]
-  } else {
-    "low_detection"
-  }
-  extra <- character()
+  is_lrt <- df$gene_id %in% lrt_ids
+  is_dropped <- df$gene_id %in% dropped_ids & !is_lrt
+  df$padj_status[is_dropped] <- "low_detection"
+  df$test <- ifelse(is_lrt, "lrt", "wald")
+  df$zero_in_one_group <- is_lrt
+  extra <- c("test", "zero_in_one_group")
   if (!is.null(detection)) {
-    extra <- intersect(c("n_detected_numerator", "n_detected_denominator", "detection_p"),
-                       names(detection))
-    df[extra] <- detection[df$gene_id, extra]
+    columns <- intersect(c("n_detected_numerator", "n_detected_denominator", "detection_p"),
+                         names(detection))
+    df[columns] <- detection[df$gene_id, columns]
+    extra <- c(extra, columns)
+    if ("reason" %in% names(detection)) {
+      df$zero_in_one_group <- detection[df$gene_id, "reason"] == "zero_in_one_group"
+    }
   }
   if (!is.null(influence)) {
     columns <- c("max_cooks", "max_cooks_sample", "top_sample_share", "cooks_outlier")
@@ -131,6 +167,8 @@ assemble_results <- function(wald, final, sym, dropped = NULL, detection = NULL,
   }
   df$gene_symbol <- sym$gene_symbol[match(df$gene_id, sym$gene_id)]
   df$gene_symbol[is.na(df$gene_symbol)] <- ""
+  df$in_design_panel <- df$gene_symbol %in% panel
+  extra <- c(extra, "in_design_panel")
   df <- df[order(is.na(df$padj), df$padj, -abs(df$stat)), ]
   rownames(df) <- NULL
   df[, c("gene_id", "gene_symbol", "baseMean", "log2FoldChange", "lfcSE",

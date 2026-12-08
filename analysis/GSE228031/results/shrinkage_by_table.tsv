@@ -1,0 +1,17 @@
+table	genes	spearman	same_sign_top500	hits	hits_shrunk_below_10_percent
+BLA_H24_vs_S24	19137	0.812	1.0	84	1
+BLA_HH_vs_SS	18928	0.783	0.996	0	0
+BLA_HS_vs_SS	18661	0.79	0.996	1	0
+BLA_SH_vs_SS	18771	0.784	0.998	0	0
+BLA_adjusted_H24_vs_S24	19137	0.798	1.0	0	0
+BLA_adjusted_HH_vs_SS	18928	0.8	1.0	1	0
+BLA_adjusted_HS_vs_SS	18661	0.805	1.0	3	1
+BLA_adjusted_SH_vs_SS	18771	0.802	1.0	0	0
+NAc_H24_vs_S24	19164	0.813	1.0	5	1
+NAc_HH_vs_SS	18395	0.804	1.0	4	1
+NAc_HS_vs_SS	18713	0.794	0.998	0	0
+NAc_SH_vs_SS	18528	0.79	0.996	0	0
+NAc_adjusted_H24_vs_S24	19164	0.811	1.0	5	1
+NAc_adjusted_HH_vs_SS	18395	0.808	1.0	4	2
+NAc_adjusted_HS_vs_SS	18713	0.813	1.0	0	0
+NAc_adjusted_SH_vs_SS	18528	0.81	0.998	0	0

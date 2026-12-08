@@ -109,3 +109,34 @@ def test_label_shuffles_stop_for_a_design_with_the_subject_term():
                   contrasts={"r": ["region", "BLA", "NAc"]})
     with pytest.raises(ValueError, match="within subjects"):
         resolve_analyses(config, sheet())
+
+
+def test_a_numeric_design_column_must_be_declared():
+    samples = sheet().assign(batch=[str(i % 3 + 1) for i in range(16)], dose=[str(0.5 * (i % 4)) for i in range(16)])
+    config = dict(BASE, deseq2=dict(BASE["deseq2"], design="~ batch + group"))
+    with pytest.raises(ValueError, match=r"\['batch'\] hold numbers.*numeric_columns"):
+        resolve_analyses(config, samples)
+    config["deseq2"]["numeric_columns"] = {"batch": "categorical"}
+    resolved = resolve_analyses(config, samples)
+    assert resolved["main"]["categorical"] == ["batch", "group"]
+    config["deseq2"].update(design="~ batch + dose + group", numeric_columns={"batch": "categorical", "dose": "continuous"})
+    assert resolve_analyses(config, samples)["main"]["categorical"] == ["batch", "group"]
+    config["deseq2"]["numeric_columns"] = {"batch": "categorical", "dose": "continuous", "absent": "continuous"}
+    with pytest.raises(ValueError, match="not in the sample sheet"):
+        resolve_analyses(config, samples)
+
+
+def test_text_columns_subject_and_contrast_factors_need_no_declaration():
+    samples = sheet().assign(cohort=["c1", "c2"] * 8, level=["1", "2"] * 8)
+    config = dict(BASE, deseq2=dict(BASE["deseq2"], design="~ cohort + mouse + level"), subject_column="mouse",
+                  contrasts={"two_vs_one": ["level", "2", "1"]})
+    resolved = resolve_analyses(config, samples)
+    assert resolved["main"]["categorical"] == ["level"]
+
+
+def test_panel_genes_are_listed_for_a_design_that_holds_the_panel():
+    config = dict(BASE, marker_panels={"choroid": ["Ttr", "Kl"], "blood": ["Hba-a1", "Hbb-bs"]},
+                  analyses={"plain": {}, "adjusted": {"design": "~ choroid + group"}})
+    resolved = resolve_analyses(config, sheet())
+    assert resolved["plain"]["panel_genes"] == []
+    assert resolved["adjusted"]["panel_genes"] == ["Kl", "Ttr"]

@@ -128,7 +128,7 @@ net <- blockwiseModules(
   TOMType = "signed", minModuleSize = min_mod,
   reassignThreshold = 0, mergeCutHeight = 0.25,
   numericLabels = FALSE, pamRespectsDendro = FALSE,
-  saveTOMs = FALSE, verbose = 0, maxBlockSize = 20000
+  saveTOMs = FALSE, verbose = 0, maxBlockSize = 20000, randomSeed = 54321
 )
 
 MEs <- orderMEs(net$MEs)

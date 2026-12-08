@@ -62,11 +62,27 @@ when:
   the numerator or the denominator;
 - one sample name occurs on more than one run (the workflow does not merge runs);
 - `subject_column` is set, the analysis has contrasts, a subject has more than
-  one sample, and the design has no term for the subject column.
+  one sample, and the design has no term for the subject column;
+- a design term is a sample-sheet column that holds only numbers, no contrast
+  uses it, and `deseq2.numeric_columns` does not say how to read it.
 
-The last check exists because a model over two tissues of the same animals
+The subject check exists because a model over two tissues of the same animals
 treats dependent samples as independent and reports p-values that are too
 small.
+
+The numeric check exists because R reads a batch coded 1, 2, 3 as a number,
+and the model then fits one slope across the batches where the analyst meant
+three levels. The configuration must say which reading is meant:
+
+```yaml
+deseq2:
+  design: "~ batch + dose + group"
+  numeric_columns: {batch: categorical, dose: continuous}
+```
+
+Library metrics and marker scores are continuous by nature and need no entry.
+A column that a contrast uses, and the subject column, are always categorical.
+The log of the model fit lists every design term with the reading it got.
 
 ## Library metrics
 
@@ -125,6 +141,14 @@ effect of the treatment on those genes. Report the adjusted and the unadjusted
 analysis side by side; two entries of the `analyses` block with the same
 subset do that.
 
+The score is computed from the same expression values that the model then
+tests. For the panel's own genes the test is circular: each is tested with an
+average of itself and its neighbors as a covariate. The results table marks
+those genes with `in_design_panel = TRUE`; do not interpret their p-values.
+
+The panels in `config/studies/GSE228031/config.yaml` were written by hand from
+commonly used marker genes. No reference atlas backs them.
+
 ## Detection rule per contrast
 
 The pre-filter keeps a gene that reaches `min_count` in `min_samples` samples
@@ -144,24 +168,44 @@ Wald statistic and p-value, and no adjusted p-value; the enrichment ranking
 leaves it out. Every row carries `n_detected_numerator` and
 `n_detected_denominator`.
 
+The default of 0.75 was chosen on GSE228031, after that study showed the
+problem. No second dataset has tested it.
+
+## Genes at zero in one group
+
 A gene can pass that count and still have zero counts in every sample of one
 group. Its fold change has no finite estimate, and its Wald p-value depends on
 the rest of the design. In GSE228031 one gene has counts of 69, 30, 21, 0, 0,
 30, 49 and 14 in the eight accumbens libraries of one group and zero in all
-eight of the other. With the design `~ group` DESeq2 1.42.0 reports
-p = 0.007 for it; with two continuous terms added, p = 7e-32. Such a gene
-gets `padj_status = zero_in_one_group` and no adjusted p-value.
+eight of the other. With the design `~ group` DESeq2 1.42.0 reports a Wald
+p-value of 0.007 for it; with two continuous terms added, 7e-32.
 
-The row is still the place to find a real on/off gene, such as a Y-linked
-gene in a contrast of the sexes. It carries the two detection counts and
-`detection_p`, the two-sided Fisher exact p-value for those counts (0.007 for
-6 of 8 against 0 of 8; 0.00016 for 8 of 8 against 0 of 8). `detection_p` is
-not adjusted for the number of genes.
+Such a gene gets a likelihood ratio test in place of the Wald test: the full
+design against the design without the coefficient of this contrast, with the
+dispersion of the full fit. For the gene above that test gives p = 0.037 under
+the design with the two continuous terms. The gene then joins the
+Benjamini-Hochberg adjustment of its contrast, with the same `baseMean` cutoff
+that DESeq2's independent filtering chose for the other genes.
 
-Requiring detection in 75% of one group, and then testing the gene, was
-considered and rejected: the gene above meets that requirement. The study
-notes for GSE228031 hold the comparison of the two rules under shuffled group
-labels.
+In the results table such a gene has:
+
+| Column | Content |
+|---|---|
+| `test` | `lrt` (every other gene: `wald`) |
+| `zero_in_one_group` | `TRUE` |
+| `pvalue`, `padj` | from the likelihood ratio test and the joint adjustment |
+| `stat` | the square root of the likelihood ratio statistic, with the sign of the fold change |
+| `log2FoldChange`, `lfcSE` | empty: the estimate is not finite |
+| `log2FoldChange_unshrunk` | the fitted value, which is large and arbitrary |
+| `detection_p` | the two-sided Fisher exact p-value for the detection counts (0.007 for 6 of 8 against 0 of 8), not adjusted |
+
+A real on/off gene, such as a Y-linked gene in a contrast of the sexes, is
+therefore tested and can reach the adjusted threshold.
+
+A filter that keeps a gene when one of the two groups has enough detected
+samples was considered and rejected, because it uses the group labels: among
+all genes it keeps those whose counts happen to concentrate in one group, and
+the test then runs on a selected set. The count above ignores the labels.
 
 ## Results that rest on one library
 
@@ -195,19 +239,42 @@ the log lists them. In GSE228031 the flag marks two of the 13 genes of the
 adjusted models, the same two that inspection of single libraries had found
 (`docs/studies/GSE228031.md`).
 
+## Shrunken fold changes of zero
+
+`log2FoldChange` holds the shrunken estimate and `log2FoldChange_unshrunk`
+the fitted one. The test, its p-value and its adjusted p-value come from the
+unshrunken fit, so a gene can pass the threshold and still have a shrunken
+fold change of zero.
+
+apeglm learns the width of its prior from all genes of the contrast. In a
+contrast where almost no gene responds, that width becomes very small (0.008
+to 0.026 in GSE228031, against 1 for apeglm's default prior), and an isolated
+strong statistic can be shrunk to zero. In GSE228031 this happened to 4 of 13
+genes at adjusted p < 0.05; with the default prior each kept 76% to 100% of
+its estimate. The log of each contrast names the genes at the threshold whose
+shrunken fold change is under a tenth of the unshrunken one. Read such a gene
+as one that the data-adaptive prior does not support, and check it against
+the shuffled labels below.
+
 ## Shuffled labels
 
 `deseq2.label_shuffles: N` (or the same key inside one analysis) refits the
-model N times. Each refit permutes the contrast factors together among the
-samples of the analysis and leaves every other column, including the
-covariates of the design, with its sample. Shuffle i uses seed i, so a rerun
-gives the same tables. Each refit applies the detection rules and the
+model N times for each contrast. Each refit permutes the labels of that
+contrast's factor among the samples of its two groups. Every other sample
+keeps its label, and every other column, including the covariates of the
+design, stays with its sample. Shuffle i uses seed i, so a rerun gives the
+same tables. Each refit applies the detection rule, both tests and the
 analysis alpha, exactly as the real fit does.
+
+Version 1.0.0 shuffled the labels among all samples of the analysis. That
+shuffle moves samples between cohorts when the groups of a study were
+processed at different times, and it mixes groups that carry a real effect
+into every contrast. The shuffle within a contrast avoids both.
 
 `results/{analysis}/deseq2/label_shuffle.tsv` holds one row per refit and
 contrast: genes tested, genes at the adjusted p-value threshold, how many of
 those carry the Cook's distance flag, and the share of p-values below 0.05.
-`label_shuffle_summary.tsv` holds one row per contrast and one for their sum:
+`label_shuffle_summary.tsv` holds one row per contrast:
 
 | Column | Content |
 |---|---|
@@ -215,20 +282,32 @@ those carry the Cook's distance flag, and the share of p-values below 0.05.
 | `shuffles` | refits that could be fitted |
 | `shuffles_with_any_hit` | refits with at least one gene |
 | `shuffles_with_at_least_real` | refits with at least as many genes as the real labels |
+| `share_at_least_real` | (that number + 1) / (refits + 1) |
 | `median_hits_shuffled`, `max_hits_shuffled` | the middle and the largest shuffled count |
 
 The HTML report of each contrast prints the summary.
 
-How to read it. A method that controls the false discovery rate should give
-any gene at all in about 5% of refits. A dataset with strong unmodeled
-structure gives more, because a shuffle that happens to align with that
-structure produces a long list. The summary therefore shows how many genes
-the real labels must give before the result stands above the dataset's own
-background. The rule does not change any p-value.
+How to read it. After a shuffle the two groups of the contrast do not differ,
+so every gene the refit reports is a false one. A method that controls the
+false discovery rate at 5% should then report any gene at all in at most
+about 5% of refits. A dataset with strong unmodeled structure gives more,
+because a shuffle that happens to align with that structure produces a long
+list. `shuffles_with_any_hit` therefore measures how well the model is
+calibrated on this dataset, and `share_at_least_real` shows whether the real
+count stands above the dataset's own background. The rule does not change any
+p-value.
 
-Limits. A shuffle that makes the design matrix rank-deficient is recorded
-with its error message and left out of the summary. The workflow stops when
-`label_shuffles` is set for a design that holds the subject term, because
-shuffling within subjects is not implemented. With N refits, the smallest
-share the summary can show is 1 in N.
+Limits.
+
+- The shuffle moves labels and leaves covariates in place, so it breaks any
+  real association between the groups and a covariate. A permutation of
+  residuals is not implemented.
+- Two groups of 8 samples allow 12,870 distinct arrangements; N refits sample
+  them with replacement. Use 100 or more refits.
+- With N refits, the smallest share the summary can show is 1 in N + 1.
+- A shuffle that makes the design matrix rank-deficient is recorded with its
+  error message and left out of the summary.
+- The workflow stops when `label_shuffles` is set for a design that holds the
+  subject term, because shuffling within subjects is not implemented.
+- The cost is N refits per contrast.
 

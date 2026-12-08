@@ -41,6 +41,8 @@ Analysis: **`r analysis`**. Contrast: **`r label`** (factor `r contrast[1]`), te
 - Genes retained after filtering: **`r nrow(dds)`**
 - Genes at padj < `r alpha`: **`r n_sig`**
 - Of these, genes with a Cook's distance above DESeq2's threshold in one sample: **`r if ("cooks_outlier" %in% names(res)) sum(res$cooks_outlier & !is.na(res$padj) & res$padj < alpha) else NA`**
+- Genes with zero counts in every sample of one group, tested by likelihood ratio: **`r if ("zero_in_one_group" %in% names(res)) sum(res$zero_in_one_group) else NA`**
+- Genes at padj < `r alpha` that belong to a marker panel in the design: **`r if ("in_design_panel" %in% names(res)) sum(res$in_design_panel & !is.na(res$padj) & res$padj < alpha) else NA`**
 - Genes without an adjusted p-value: **`r sum(is.na(res$padj))`** (`r paste(names(table(res$padj_status[is.na(res$padj)])), table(res$padj_status[is.na(res$padj)]), collapse = ", ")`)
 - Median library size: **`r format(round(median(colSums(counts(dds)))), big.mark = ",")`** assigned counts
 
@@ -59,11 +61,11 @@ if (length(shuffle_file)) {
   shuffles <- read.delim(shuffle_file, stringsAsFactors = FALSE)
   row <- shuffles[shuffles$contrast == snakemake@wildcards[["contrast"]], ]
   cat("\n## Shuffled labels\n\n")
-  cat("The model was refitted", row$shuffles, "times with the contrast factors shuffled among the samples.",
-      "The real labels give", row$hits_real, "genes at padj <", alpha, "in this contrast.",
+  cat("The model was refitted", row$shuffles, "times with the labels of this contrast's two groups shuffled",
+      "among their samples. The real labels give", row$hits_real, "genes at padj <", alpha, "in this contrast.",
       "Shuffled labels gave at least that many in", row$shuffles_with_at_least_real, "of", row$shuffles,
       "refits (median", row$median_hits_shuffled, ", largest", paste0(row$max_hits_shuffled, ")."),
-      "The row `all` sums the contrasts of the analysis.\n\n")
+      "The table holds every contrast of the analysis.\n\n")
   print(knitr::kable(shuffles))
   cat("\n")
 }
@@ -220,5 +222,8 @@ datatable(gt, options = list(pageLength = 15, scrollX = TRUE), rownames = FALSE)
 cat("Design:      ", deparse(design(dds)), "\n")
 cat("Contrast:    ", paste(contrast, collapse = " / "), "\n")
 cat("Generated:   ", format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "\n\n")
-sessionInfo()
+info <- sessionInfo()
+info$BLAS <- basename(info$BLAS)
+info$LAPACK <- basename(info$LAPACK)
+info
 ```

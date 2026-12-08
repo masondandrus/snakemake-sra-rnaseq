@@ -108,11 +108,23 @@ test_that("a gene with zero counts in one group is marked as such", {
   detection <- data.frame(n_detected_numerator = c(8, 8, 8, 0, 8), n_detected_denominator = c(8, 8, 8, 0, 0),
                           reason = c("", "", "", "", "zero_in_one_group"),
                           row.names = c("g1", "g2", "g3", "g4", "g6"))
-  out <- assemble_results(x$wald, x$final, x$sym, dropped = dropped, detection = detection)
+  lrt <- data.frame(lrt = 9, pvalue = 0.0027, row.names = "g6")
+  out <- assemble_results(x$wald, x$final, x$sym, dropped = dropped, detection = detection, lrt = lrt)
   row <- out[out$gene_id == "g6", ]
-  expect_equal(row$padj_status, "zero_in_one_group")
-  expect_true(is.na(row$padj))
+  expect_equal(row$padj_status, "tested")
+  expect_equal(row$test, "lrt")
+  expect_true(row$zero_in_one_group)
+  expect_equal(row$stat, 3)
+  expect_equal(row$pvalue, 0.0027)
+  expect_true(is.na(row$lfcSE) && is.na(row$log2FoldChange))
+  expect_equal(row$log2FoldChange_unshrunk, 25)
   expect_equal(row$n_detected_numerator, 8)
+  tested <- out[!is.na(out$padj), ]
+  expect_equal(tested$padj, p.adjust(tested$pvalue, "BH"))
+  expect_equal(sum(out$zero_in_one_group), 1)
+  filtered <- assemble_results(x$wald, x$final, x$sym, dropped = dropped, detection = detection, lrt = lrt,
+                               base_mean_cutoff = 100)
+  expect_equal(filtered$padj_status[filtered$gene_id == "g6"], "independent_filtering")
 })
 
 test_that("the influence columns name the sample that carries a gene", {
@@ -147,7 +159,7 @@ test_that("the influence columns reach the table for every gene", {
                           top_sample_share = c(0.1, 0.2, 0.9, NA), cooks_outlier = c(FALSE, FALSE, TRUE, FALSE),
                           row.names = c("g1", "g2", "g3", "g4"), stringsAsFactors = FALSE)
   out <- assemble_results(x$wald, x$final, x$sym, influence = influence)
-  expect_equal(tail(names(out), 4), c("max_cooks", "max_cooks_sample", "top_sample_share", "cooks_outlier"))
+  expect_equal(tail(names(out), 5), c("max_cooks", "max_cooks_sample", "top_sample_share", "cooks_outlier", "in_design_panel"))
   expect_equal(out$max_cooks_sample[out$gene_id == "g3"], "s3")
   expect_true(out$cooks_outlier[out$gene_id == "g3"])
   expect_equal(nrow(out), 4)
@@ -168,4 +180,22 @@ test_that("a gene absent from one group gets an exact p-value for its detection 
   expect_true(all(is.na(d$detection_p[3:4])))
   off <- contrast_detection(counts, group, c("g", "big", "small"), min_count = 10, fraction = 0)
   expect_true(all(off$keep) && all(is.na(off$detection_p)))
+})
+
+test_that("genes of a marker panel in the design are flagged", {
+  x <- make()
+  out <- assemble_results(x$wald, x$final, x$sym, panel = c("A", "Z"))
+  expect_equal(out$in_design_panel[match(c("g1", "g2", "g3", "g4"), out$gene_id)], c(TRUE, FALSE, FALSE, FALSE))
+  expect_false(any(assemble_results(x$wald, x$final, x$sym)$in_design_panel))
+  expect_true(all(out$test == "wald") && !any(out$zero_in_one_group))
+})
+
+test_that("the adjustment pools both tests and applies the baseMean cutoff", {
+  wald <- data.frame(pvalue = c(0.001, 0.02, 0.5, 0.9), padj = c(0.004, 0.04, 0.67, NA),
+                     row.names = paste0("w", 1:4))
+  expect_equal(unname(pooled_padj(wald)), p.adjust(c(0.001, 0.02, 0.5), "BH"))
+  lrt <- data.frame(pvalue = c(0.0005, 0.03, NA), baseMean = c(40, 2, 40), row.names = paste0("l", 1:3))
+  both <- pooled_padj(wald, lrt, base_mean_cutoff = 5)
+  expect_equal(names(both), c("w1", "w2", "w3", "l1"))
+  expect_equal(unname(both), p.adjust(c(0.001, 0.02, 0.5, 0.0005), "BH"))
 })

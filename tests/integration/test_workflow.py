@@ -269,11 +269,25 @@ def test_a_sporadic_gene_is_left_out_of_the_test(large):
     assert row["padj_status"] == "low_detection"
     assert pd.isna(row["padj"]) and not pd.isna(row["pvalue"])
     assert row["n_detected_numerator"] == 3 and row["n_detected_denominator"] == 0
-    switch = results(large).set_index("gene_id").loc["ENSMUSG00000000311"]
-    assert switch["padj_status"] == "zero_in_one_group" and pd.isna(switch["padj"])
+    assert row["test"] == "wald" and not row["zero_in_one_group"]
+
+
+def test_a_gene_at_zero_in_one_group_gets_a_likelihood_ratio_test(large):
+    table = results(large)
+    switch = table.set_index("gene_id").loc["ENSMUSG00000000311"]
+    assert switch["test"] == "lrt" and switch["zero_in_one_group"]
+    assert switch["padj_status"] == "tested" and switch["padj"] < 0.05 and switch["stat"] > 0
+    assert pd.isna(switch["log2FoldChange"]) and switch["log2FoldChange_unshrunk"] > 5
     assert switch["n_detected_numerator"] == 8 and switch["n_detected_denominator"] == 0
     assert 1e-4 < switch["detection_p"] < 2e-4
-    assert results(large).loc[lambda t: t["padj_status"] != "zero_in_one_group", "detection_p"].isna().all()
+    assert table.loc[~table["zero_in_one_group"], "detection_p"].isna().all()
+    assert (table.loc[~table["zero_in_one_group"], "test"] == "wald").all()
+    tested = table[table["padj"].notna()]
+    order = tested["pvalue"].rank(method="max")
+    raw = tested["pvalue"] * len(tested) / order
+    assert (tested["padj"] <= raw + 1e-12).all()
+    log = (large / "logs/main/deseq2/treated_vs_control.log").read_text()
+    assert "tested by likelihood ratio: " in log
     kept = results(large)
     assert (kept.loc[kept["padj_status"] == "tested", ["n_detected_numerator", "n_detected_denominator"]].sum(axis=1) >= 6).all()
 
@@ -294,8 +308,9 @@ def test_shrunken_fold_changes_reach_the_table(by_sex):
     log = (by_sex / "logs/females/deseq2/treated_vs_control.log").read_text()
     assert "shrinkage: normal" in log
     table = results(by_sex, analysis="females")
-    tested = table[table["padj_status"] == "tested"]
+    tested = table[(table["padj_status"] == "tested") & (table["test"] == "wald")]
     assert tested["log2FoldChange"].notna().all()
+    assert table.loc[table["test"] == "lrt", "log2FoldChange"].isna().all()
     assert (tested["log2FoldChange"].abs() <= tested["log2FoldChange_unshrunk"].abs() + 1e-6).mean() > 0.9
     assert table.loc[table["padj_status"] == "low_detection", "log2FoldChange"].isna().all()
 
@@ -338,7 +353,8 @@ def test_shuffled_labels_are_refitted_and_compared(by_sex, large):
     real_table = results(by_sex, analysis="with_score")
     assert table.loc[0, "hits"] == (real_table["padj"] < 0.05).sum()
     summary = pd.read_csv(by_sex / "results/with_score/deseq2/label_shuffle_summary.tsv", sep="\t")
-    assert list(summary["contrast"]) == ["treated_vs_control", "all"]
+    assert list(summary["contrast"]) == ["treated_vs_control"]
     assert (summary["shuffles"] == 3).all()
     assert (summary["max_hits_shuffled"] < summary["hits_real"]).all()
+    assert (summary["share_at_least_real"] == 0.25).all()
     assert not (large / "results/main/deseq2/label_shuffle_summary.tsv").exists()
