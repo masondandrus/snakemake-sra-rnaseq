@@ -9,7 +9,7 @@ What it checks, beyond running the tools:
 - **The configuration and the sample sheet, before any job runs.** Both are validated against schemas. A misspelled setting stops the run with its name in the message, where it would otherwise be ignored and the default used.
 - **The design, before any job runs.** A model that would treat two samples of one animal as independent stops the workflow, as does a contrast level with no samples, a design term that does not exist, or a column of numbers in the design that the configuration has not declared as categorical or continuous.
 - **Technical and tissue structure.** Each analysis regresses its leading principal components on every sample-sheet column, every library metric, and every marker-gene panel the configuration declares, so a batch or a dissection difference is named instead of left for the reader to find.
-- **Genes the Wald test cannot handle.** A gene present in too few samples of a contrast is left out of that contrast's test and keeps its row with the reason. A gene absent from every sample of one group gets a likelihood ratio test, because the Wald statistic fails for such a gene.
+- **Genes the Wald test cannot handle.** A gene present in too few samples of a contrast is left out of that contrast's test and keeps its row with the reason. A gene absent from every sample of one group gets a likelihood ratio test, because the Wald statistic fails for such a gene, and its p-value is never smaller than the exact p-value of its detection counts.
 - **Results that rest on one library.** Each results table gives Cook's distance per contrast and the largest share of a gene's counts held by one library, and flags a gene above DESeq2's threshold.
 - **The dataset's own background.** On request the workflow refits each model with the labels of a contrast's two groups shuffled, and reports how many genes those refits give, so a short gene list can be compared with what chance produces in the same data.
 - **Co-expression without the covariates.** The network is built after the design's covariates are removed from the expression values, so modules do not rebuild a batch or a tissue signal.
@@ -304,8 +304,8 @@ resources/
 | `reference.transcriptome_url` / `genome_url` | GENCODE FASTAs. Swap both together — the decoy index needs a matching genome build. |
 | `salmon.kmer` | 31 by default; drop to 23–25 for reads under ~50 bp. |
 | `salmon.libtype` | `A` infers strandedness; verify against `lib_format_counts.json`. |
-| `deseq2.design` | Any DESeq2 formula over columns present in the sample sheet. |
-| `deseq2.min_count` / `min_samples` | Pre-filtering threshold, independent of the design. |
+| `deseq2.design` | A DESeq2 formula with an intercept, over columns of the sample sheet, library metrics and marker panels. Required. |
+| `deseq2.min_count` / `min_samples` | Pre-filtering threshold, independent of the design. Required, as are `deseq2.alpha`, `deseq2.lfc_shrink` and `enrichment.species`. |
 | `contrasts` | `[factor, numerator, denominator]` per contrast; the key becomes the output filename. |
 | `analyses` | Optional. Named subsets of the sample sheet, each with its own design and contrasts. Settings an entry leaves out come from `deseq2` and `contrasts`. |
 | `subject_column` | Optional. Column that identifies the animal or donor; guards against a model over repeated subjects. |

@@ -26,6 +26,7 @@ rule deseq2_init:
         pca_group=analysis_value("pca_group"),
         subject=analysis_value("subject"),
         factors=analysis_value("categorical"),
+        continuous=analysis_value("continuous"),
         fit=lambda w: bool(ANALYSES[w.analysis]["contrasts"]),
     conda:
         "../envs/deseq2.yaml"

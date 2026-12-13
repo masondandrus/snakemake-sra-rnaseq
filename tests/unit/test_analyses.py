@@ -194,3 +194,23 @@ def test_a_column_with_one_value_per_sample_is_usable_beside_a_run_level_column(
     assert len(resolved["runs"]) == 18 and len(resolved["samples"]) == 16
     with pytest.raises(ValueError, match="design term 'lane'.*sample 'BLA_0'"):
         resolve_analyses(dict(BASE, analyses={"a": {"design": "~ lane + group"}}), samples)
+
+
+@pytest.mark.parametrize("design", ["~ 0 + group", "~ group + 0", "~ group - 1", "~0+group"])
+def test_a_design_without_an_intercept_is_refused(design):
+    config = dict(BASE, deseq2=dict(BASE["deseq2"], design=design))
+    with pytest.raises(ValueError, match="no intercept"):
+        resolve_analyses(config, sheet())
+
+
+def test_numeric_column_declarations_are_checked():
+    samples = sheet().assign(batch=[str(i % 3 + 1) for i in range(16)], cohort=["c1", "c2"] * 8)
+    config = dict(BASE, deseq2=dict(BASE["deseq2"], design="~ batch + group", numeric_columns={"batch": "continuous"}))
+    resolved = resolve_analyses(config, samples)
+    assert resolved["main"]["continuous"] == ["batch"] and resolved["main"]["categorical"] == ["group"]
+    config["deseq2"]["numeric_columns"] = {"batch": "categorical", "group": "categorical"}
+    with pytest.raises(ValueError, match=r"numeric_columns names \['group'\]"):
+        resolve_analyses(config, samples)
+    config["deseq2"].update(design="~ cohort + batch + group", numeric_columns={"batch": "categorical", "cohort": "continuous"})
+    with pytest.raises(ValueError, match=r"declares \['cohort'\] continuous"):
+        resolve_analyses(config, samples)

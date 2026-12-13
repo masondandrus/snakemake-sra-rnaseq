@@ -68,9 +68,11 @@ test_that("a gene at zero in one group gets a likelihood ratio test and joins th
   tested <- test_contrast(dds, contrast, min_count = 10, fraction = 0.75, alpha = 0.05)
   expect_equal(tested$detection[c("gene1", "gene2"), "reason"], c("zero_in_one_group", "low_detection"))
   expect_equal(rownames(tested$lrt), "gene1")
-  expect_true(tested$lrt$pvalue < 1e-6)
+  expect_true(tested$lrt$lrt_pvalue < 1e-6)
+  expect_equal(tested$lrt$pvalue, tested$detection["gene1", "detection_p"])
+  expect_equal(tested$lrt$pvalue, 2 / choose(16, 8))
   padj <- contrast_padj(tested)
-  expect_true("gene1" %in% names(padj) && padj[["gene1"]] < 0.05)
+  expect_true("gene1" %in% names(padj))
   expect_false("gene2" %in% names(padj))
   wald_only <- tested$wald$padj[!is.na(tested$wald$padj)]
   expect_equal(length(padj), length(wald_only) + 1)

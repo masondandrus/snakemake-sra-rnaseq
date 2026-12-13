@@ -115,6 +115,11 @@ def resolve_analyses(config, samples):
             if contrasts:
                 raise ValueError(f"analysis '{name}' has contrasts and no design")
             settings["design"] = "~ 1"
+        if contrasts and re.search(r"(~|\+)\s*0(?![\w.])|-\s*1(?![\w.])", settings["design"]):
+            raise ValueError(
+                f"analysis '{name}': the design {settings['design']} has no intercept. "
+                "Contrasts need a design with an intercept; remove '0 +' or '- 1'."
+            )
         terms = design_terms(settings["design"])
         missing = sorted(terms - set(samples.columns) - set(METRIC_COLUMNS) - panels)
         if missing:
@@ -162,6 +167,21 @@ def resolve_analyses(config, samples):
         if unknown:
             raise ValueError(f"analysis '{name}': numeric_columns names columns that are not in the sample sheet: {unknown}")
         factors = {str(c[0]) for c in contrasts.values()}
+        fixed = sorted(set(declared_numeric) & (factors | ({subject} if subject else set())))
+        if fixed:
+            raise ValueError(
+                f"analysis '{name}': numeric_columns names {fixed}. A column that a contrast uses and "
+                "the subject column are always categorical; remove the entry."
+            )
+        not_numbers = sorted(
+            column for column, kind in declared_numeric.items()
+            if kind == "continuous" and not holds_numbers(rows[column])
+        )
+        if not_numbers:
+            raise ValueError(
+                f"analysis '{name}': numeric_columns declares {not_numbers} continuous, and the column "
+                "holds values that are not numbers in this analysis."
+            )
         undeclared = sorted(
             term for term in terms & set(samples.columns)
             if term not in factors and term != subject and term not in declared_numeric
@@ -174,6 +194,7 @@ def resolve_analyses(config, samples):
                 f"{{{undeclared[0]}: categorical}} for a batch code or {{{undeclared[0]}: continuous}} for a dose."
             )
         settings["categorical"] = sorted(factors | {c for c, kind in declared_numeric.items() if kind == "categorical"})
+        settings["continuous"] = sorted(c for c, kind in declared_numeric.items() if kind == "continuous")
         settings["panel_genes"] = sorted({
             str(gene) for panel in terms & panels for gene in (config.get("marker_panels") or {})[panel]
         })

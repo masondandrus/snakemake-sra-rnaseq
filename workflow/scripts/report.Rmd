@@ -163,6 +163,12 @@ ggplot(v, aes(log2FoldChange, -log10(pvalue), colour = direction)) +
   scale_colour_manual(values = c(up = "#c0392b", down = "#2c7fb8", ns = "grey75")) +
   labs(title = label, x = "log2 fold change (shrunken)") +
   theme_bw()
+no_estimate <- res %>% filter(!is.na(padj), padj < alpha, is.na(log2FoldChange))
+```
+
+`r if (nrow(no_estimate)) paste0("**", nrow(no_estimate), " gene(s) at padj < ", alpha, " are absent from this plot** because they have zero counts in every sample of one group and therefore no finite fold change: ", paste(ifelse(no_estimate$gene_symbol == "", no_estimate$gene_id, no_estimate$gene_symbol), collapse = ", "), ". The results table holds their detection counts.") else ""`
+
+```{r volcano-end, include=FALSE}
 ```
 
 ### Top genes

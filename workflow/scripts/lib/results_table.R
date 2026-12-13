@@ -124,7 +124,7 @@ assemble_results <- function(wald, final, sym, dropped = NULL, detection = NULL,
     if (length(lrt_ids)) {
       direction <- sign(dropped[lrt_ids, "log2FoldChange"])
       direction[is.na(direction) | direction == 0] <- 1
-      dropped[lrt_ids, "stat"] <- direction * sqrt(pmax(lrt$lrt, 0))
+      dropped[lrt_ids, "stat"] <- direction * stats::qnorm(lrt$pvalue / 2, lower.tail = FALSE)
       dropped[lrt_ids, "pvalue"] <- lrt$pvalue
       dropped[lrt_ids, "lfcSE"] <- NA_real_
     }
@@ -150,7 +150,11 @@ assemble_results <- function(wald, final, sym, dropped = NULL, detection = NULL,
   df$padj_status[is_dropped] <- "low_detection"
   df$test <- ifelse(is_lrt, "lrt", "wald")
   df$zero_in_one_group <- is_lrt
-  extra <- c("test", "zero_in_one_group")
+  df$lrt_pvalue <- NA_real_
+  if (length(lrt_ids)) {
+    df$lrt_pvalue[match(lrt_ids, df$gene_id)] <- if ("lrt_pvalue" %in% names(lrt)) lrt$lrt_pvalue else lrt$pvalue
+  }
+  extra <- c("test", "zero_in_one_group", "lrt_pvalue")
   if (!is.null(detection)) {
     columns <- intersect(c("n_detected_numerator", "n_detected_denominator", "detection_p"),
                          names(detection))

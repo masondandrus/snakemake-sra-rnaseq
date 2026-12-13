@@ -12,9 +12,10 @@ suppressPackageStartupMessages({
 })
 source(file.path(snakemake@scriptdir, "lib", "pc_association.R"))
 source(file.path(snakemake@scriptdir, "lib", "collapse_runs.R"))
+source(file.path(snakemake@scriptdir, "lib", "column_types.R"))
 
 txi <- readRDS(snakemake@input[["txi"]])
-runs <- read.delim(snakemake@input[["samples"]], stringsAsFactors = FALSE)
+runs <- read.delim(snakemake@input[["samples"]], colClasses = "character")
 sheet <- collapse_sheet(runs)
 metrics <- collapse_metrics(read.delim(snakemake@input[["metrics"]], stringsAsFactors = FALSE), runs)
 dropped <- setdiff(names(runs), names(sheet))
@@ -32,11 +33,7 @@ coldata <- cbind(coldata, markers[match(coldata$sample, markers$sample), panel_c
 rownames(coldata) <- coldata$sample
 
 categorical <- unique(c(unlist(snakemake@params[["factors"]]), snakemake@params[["subject"]]))
-for (column in names(coldata)) {
-  if (is.character(coldata[[column]]) || column %in% categorical) {
-    coldata[[column]] <- factor(coldata[[column]])
-  }
-}
+coldata <- set_column_types(coldata, categorical, as.character(unlist(snakemake@params[["continuous"]])))
 
 design <- as.formula(snakemake@params[["design"]])
 for (term in intersect(all.vars(design), names(coldata))) {

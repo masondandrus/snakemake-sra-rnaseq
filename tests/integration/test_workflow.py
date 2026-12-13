@@ -277,6 +277,8 @@ def test_a_gene_at_zero_in_one_group_gets_a_likelihood_ratio_test(large):
     switch = table.set_index("gene_id").loc["ENSMUSG00000000311"]
     assert switch["test"] == "lrt" and switch["zero_in_one_group"]
     assert switch["padj_status"] == "tested" and switch["padj"] < 0.05 and switch["stat"] > 0
+    assert switch["pvalue"] == pytest.approx(switch["detection_p"]) and switch["lrt_pvalue"] < switch["pvalue"]
+    assert table.loc[table["test"] == "wald", "lrt_pvalue"].isna().all()
     assert pd.isna(switch["log2FoldChange"]) and switch["log2FoldChange_unshrunk"] > 5
     assert switch["n_detected_numerator"] == 8 and switch["n_detected_denominator"] == 0
     assert 1e-4 < switch["detection_p"] < 2e-4
