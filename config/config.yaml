@@ -44,6 +44,9 @@ enrichment:
   species: "Mus musculus"
   min_size: 15
   max_size: 500
+  # Read the gene sets from a file instead of msigdbr: a table with the
+  # columns collection, gene_set and gene_symbol, or a .gmt file.
+  # gene_sets_file: "config/gene_sets.tsv"
 
 contrasts:
   cocaine_vs_saline: ["condition", "cocaine", "saline"]

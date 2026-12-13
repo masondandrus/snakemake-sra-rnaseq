@@ -89,9 +89,11 @@ rule label_shuffle:
 
 
 rule fgsea:
-    """Rank-based enrichment on every modeled gene with a Wald statistic."""
+    """Rank-based enrichment on every modeled gene with a Wald statistic.
+    The gene sets come from msigdbr, or from enrichment.gene_sets_file."""
     input:
         results="results/{analysis}/deseq2/{contrast}.results.tsv",
+        gene_sets=ENRICH.get("gene_sets_file") or [],
     output:
         tsv="results/{analysis}/enrichment/{contrast}.gsea.tsv",
         ranks="results/{analysis}/enrichment/{contrast}.ranks.tsv",
