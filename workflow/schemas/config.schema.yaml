@@ -87,6 +87,10 @@ properties:
       species: {type: string}
       min_size: {type: integer, minimum: 1}
       max_size: {type: integer, minimum: 1}
+      gene_sets_file:
+        description: Table or GMT file of gene sets. With it the enrichment reads this file and does not call msigdbr.
+        type: string
+        minLength: 1
 
   contrasts: {$ref: "#/$defs/contrasts"}
 

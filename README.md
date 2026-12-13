@@ -267,7 +267,7 @@ Cost is a few cents per study at current API rates.
 
 - The workflow does not merge several runs of one library; it stops when a sample name occurs on more than one run.
 - The pin files cover 64-bit Linux only.
-- The reference is fixed to GENCODE release M39 by its addresses. The gene sets come from the `msigdbr` package, pinned at 25.1.1, and the enrichment log records the MSigDB release that the package reports. The eQTL axis reads a live service: its provenance file records the release that the service reports, but the workflow cannot request a specific release.
+- The reference is fixed to GENCODE release M39 by its addresses. The gene sets come from the `msigdbr` package, pinned at 25.1.1, and the enrichment log records the MSigDB release that the package reports; `enrichment.gene_sets_file` replaces the package with a file that the study keeps. The eQTL axis reads a live service: its provenance file records the release that the service reports, but the workflow cannot request a specific release.
 - The workflow tests run 11 of the 31 rules, from salmon output to the convergence table, on synthetic counts. No test runs download, trimming, alignment, `apeglm` shrinkage, enrichment or the report; a dry run checks their wiring.
 - Neither study has a complete run at the current version. GSE42805 ran end to end in November 2026 on an earlier version. For GSE228031 the tables, shuffles and reports come from version 1.1.0 (2026-12-08), on the quantification of 2026-11-30.
 - The detection threshold, the marker panels and the adjusted designs were chosen on GSE228031. No held-out dataset has tested them.
@@ -312,8 +312,12 @@ resources/
 | `deseq2.label_shuffles` | Number of refits with shuffled labels per contrast. Default 0; use 100 or more. |
 | `deseq2.numeric_columns` | `{column: categorical}` or `{column: continuous}` for a sample-sheet column of numbers that a design holds and no contrast uses. The workflow stops without it. |
 | `annotation.wgcna.remove_covariates` | Remove design terms that no contrast uses before the network is built. Default true. |
+| `enrichment.min_size` / `max_size` | Smallest and largest gene set that enters the enrichment test, counted over the ranked genes. Defaults 15 and 500. |
+| `enrichment.gene_sets_file` | Optional. File of gene sets that the enrichment reads in place of `msigdbr`. |
 
 The workflow validates this file against `workflow/schemas/config.schema.yaml`, and each row of the sample sheet against `workflow/schemas/samples.schema.yaml`, before it plans a job. The sample sheet needs the columns `run`, `sample` and `library_layout`; every other column is free. A run that appears twice stops the workflow.
+
+Without `enrichment.gene_sets_file`, the enrichment takes the Hallmark and Gene Ontology biological process collections from `msigdbr`. With it, `fgsea.R` reads the gene sets from the named file and does not load `msigdbr`. The file is a tab-separated table with the columns `collection`, `gene_set` and `gene_symbol`, one row per gene of a set, or a Gene Matrix Transposed (GMT) file, whose sets form one collection named after the file. A file under version control freezes the gene sets of a study, and the enrichment log records the checksum of the file. The schema still requires `enrichment.species`; the enrichment does not use it when the file is set.
 
 Non-human studies need the transcriptome and genome URLs changed. `tx2gene.py` parses GENCODE-style pipe-delimited FASTA headers; an Ensembl FASTA needs a GTF-derived map instead.
 
@@ -338,7 +342,7 @@ python -m pytest tests/unit tests/integration/test_validation.py
 Two further layers need R with DESeq2, tximport and WGCNA. A second CI job runs both: the R unit tests in a test environment (`tests/environment.yaml`), and the workflow tests with `--use-conda`, so every tested rule runs in the conda environment that the workflow itself declares. Locally they use the R on the path:
 
 ```bash
-Rscript tests/unit/run_r_tests.R .        # results table, enrichment ranking, module-trait model, component screen
+Rscript tests/unit/run_r_tests.R .        # results table, enrichment ranking, gene-set file, module-trait model, component screen
 python -m pytest tests/integration        # salmon output to convergence table on synthetic data
 ```
 

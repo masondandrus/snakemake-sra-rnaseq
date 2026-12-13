@@ -64,6 +64,8 @@ def test_validation_does_not_change_the_configuration():
     ("contrasts", "a_vs_b", ["condition", "a"]),
     ("reference", "genome_url", "GRCm39.fa.gz"),
     ("marker_panels", "one_gene", ["Ttr"]),
+    ("enrichment", "gene_set_file", "config/gene_sets.tsv"),
+    ("enrichment", "gene_sets_file", ""),
 ])
 def test_a_wrong_setting_stops_the_run(section, key, value):
     config = load()
@@ -71,6 +73,12 @@ def test_a_wrong_setting_stops_the_run(section, key, value):
     target[key] = value
     with pytest.raises(Exception, match="(?i)validat|schema|not valid|is not|does not|unexpected"):
         check(config)
+
+
+def test_a_gene_sets_file_is_an_allowed_setting():
+    config = load()
+    config["enrichment"]["gene_sets_file"] = "config/gene_sets.tsv"
+    check(config)
 
 
 def test_a_missing_section_stops_the_run():
