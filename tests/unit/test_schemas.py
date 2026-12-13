@@ -12,10 +12,10 @@ from snakemake.utils import validate
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONFIG_SCHEMA = str(ROOT / "workflow/schemas/config.schema.yaml")
 SAMPLES_SCHEMA = str(ROOT / "workflow/schemas/samples.schema.yaml")
-CONFIGS = ["config/config.yaml", ".test/config/config.yaml"] + sorted(
+CONFIGS = ["config/config.yaml", ".test/config/config.yaml", "tests/reads/config.yaml"] + sorted(
     str(pathlib.Path(p).relative_to(ROOT)) for p in glob.glob(str(ROOT / "config/studies/*/config*.yaml"))
 )
-SHEETS = ["config/samples.tsv", ".test/config/samples.tsv"] + sorted(
+SHEETS = ["config/samples.tsv", ".test/config/samples.tsv", "tests/reads/data/samples.tsv"] + sorted(
     str(pathlib.Path(p).relative_to(ROOT)) for p in glob.glob(str(ROOT / "config/studies/*/samples*.tsv"))
 )
 

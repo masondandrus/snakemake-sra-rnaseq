@@ -268,7 +268,8 @@ Cost is a few cents per study at current API rates.
 - The workflow does not merge several runs of one library; it stops when a sample name occurs on more than one run.
 - The pin files cover 64-bit Linux only.
 - The reference is fixed to GENCODE release M39 by its addresses. The gene sets come from the `msigdbr` package, pinned at 25.1.1, and the enrichment log records the MSigDB release that the package reports; `enrichment.gene_sets_file` replaces the package with a file that the study keeps. The eQTL axis reads a live service: its provenance file records the release that the service reports, but the workflow cannot request a specific release.
-- The workflow tests run 11 of the 31 rules, from salmon output to the convergence table, on synthetic counts. No test runs download, trimming, alignment, `apeglm` shrinkage, enrichment or the report; a dry run checks their wiring.
+- The workflow tests run 25 of the 31 rules. One set of tests starts at synthetic salmon output and ends at the convergence table. The read-level test starts at simulated reads and runs trimming, FastQC, MultiQC, the decoy-aware salmon index, quantification, `apeglm` shrinkage, enrichment from a gene-set file and the report. No test runs `prefetch`, `fasterq-dump`, the ortholog lookup, the eQTL axis or the GWAS axis, and no test calls `msigdbr`; a dry run checks the wiring of those rules.
+- The read-level test uses a reference of 100 genes with random sequences and libraries of 2,200 to 3,700 fragments. It does not test multi-mapping between related genes, adapter removal, a full-size index or the memory that one needs. salmon settles a library type after 50,000 mappings, so libraries of this size do not test the detection behind `--libType A`.
 - Neither study has a complete run at the current version. GSE42805 ran end to end in November 2026 on an earlier version. For GSE228031 the tables, shuffles and reports come from version 1.1.0 (2026-12-08), on the quantification of 2026-11-30.
 - The detection threshold, the marker panels and the adjusted designs were chosen on GSE228031. No held-out dataset has tested them.
 - Interaction contrasts, matched-null tests for the convergence table, and a DESeq2 against edgeR comparison are not implemented.
@@ -331,7 +332,7 @@ Rules declare `threads` and `mem_mb`. The salmon index build is the memory ceili
 
 ## Testing
 
-CI runs `snakemake --lint` and a full dry run in the `.test` working directory, a static check of the Python scripts, the Python unit tests, and the validation tests on every push, under Snakemake 8 and Snakemake 9. `.test` holds its own configuration, so the checks read nothing from `config/config.yaml`. Run the same checks locally:
+Continuous integration (CI) runs `snakemake --lint` and a full dry run in the `.test` working directory, a static check of the Python scripts, the Python unit tests, and the validation tests on every push, under Snakemake 8 and Snakemake 9. `.test` holds its own configuration, so the checks read nothing from `config/config.yaml`. Run the same checks locally:
 
 ```bash
 snakemake --lint --directory .test
@@ -347,6 +348,15 @@ python -m pytest tests/integration        # salmon output to convergence table o
 ```
 
 The integration test simulates salmon output with known structure: one module driven by treatment, one driven by sex, one driven by neither, a gene with a p-value of zero, and a count outlier. It then checks that every modeled gene reaches the results table, and that the hub axis of each contrast holds genes from the module tied to that contrast and none from the others.
+
+The read-level test (`tests/integration/test_reads.py`) runs the workflow from reads to the report. Its fixture lives in `tests/reads/data` and takes 1.5 MB: a transcriptome of 100 genes and 125 transcripts with GENCODE-style headers, a genome of two contigs that serves as the salmon decoy, reads of 75 bases for six paired-end libraries and one single-end library, a sample sheet, a gene-set file and a table of the planted truth. Ten genes are four-fold up in the treated libraries and ten are four-fold down. `tests/fixtures/make_reads_fixture.py` writes the fixture from a fixed seed, and unit tests check that the script reproduces the committed files and that every read lies on the reference where the simulation put it.
+
+The test copies the reads to `results/fastq/`, where `fasterq-dump` would have written them, and points the reference addresses at the committed FASTA files, so no rule reaches the network. It checks that 40 jobs of 19 rules run, that fastp keeps the reads, that salmon maps them as inward-facing mates from both strands and sends the genomic fragments to the decoy, that the gene counts follow the simulated fragment counts, that the planted genes have the smallest p-values and finite `apeglm` fold changes, that the enrichment reads the gene-set file and finds the two planted sets, and that the report holds its sections. The second CI job runs it with `--use-conda`. Locally it runs with `PIPELINE_TEST_USE_CONDA=1`, or with fastp, FastQC, MultiQC, salmon, pandoc and the R packages on the path; without them the run skips and only its dry-run check executes:
+
+```bash
+python tests/fixtures/make_reads_fixture.py --out <directory>            # rewrite the fixture
+PIPELINE_TEST_USE_CONDA=1 python -m pytest tests/integration/test_reads.py
+```
 
 ## References
 

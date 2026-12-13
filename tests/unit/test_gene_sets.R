@@ -39,3 +39,14 @@ test_that("a file that cannot give a gene set stops with the reason", {
   expect_error(read_gene_sets(write_lines(c("collection\tgene_set\tgene_symbol", "\ts\tA"), ".tsv")),
                "no collection or no set name")
 })
+
+test_that("the gene sets of the read-level fixture hold the planted genes", {
+  fixture <- file.path(lib_dir, "..", "..", "..", "tests", "reads", "data")
+  sets <- read_gene_sets(file.path(fixture, "gene_sets.tsv"))
+  truth <- read.delim(file.path(fixture, "truth.tsv"), stringsAsFactors = FALSE)
+  expect_equal(names(sets), c("planted", "background"))
+  expect_setequal(sets$planted$PLANTED_UP, truth$gene_symbol[truth$role == "up"])
+  expect_setequal(sets$planted$PLANTED_DOWN, truth$gene_symbol[truth$role == "down"])
+  expect_equal(unname(lengths(sets$background)), c(12L, 12L, 12L))
+  expect_true(all(unlist(sets$background) %in% truth$gene_symbol[truth$role == "background"]))
+})

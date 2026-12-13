@@ -1,0 +1,41 @@
+# Configuration of the read-level test, tests/integration/test_reads.py.
+# The test writes this file to config/config.yaml of a temporary working
+# directory, with FIXTURE_DIR replaced by the absolute path of tests/reads/data:
+# curl reads a file:// address only when the path is absolute. The test copies
+# the sample sheet and the gene sets to config/ and the reads to results/fastq/.
+samples: "config/samples.tsv"
+
+sra:
+  max_size: "1g"
+
+reference:
+  transcriptome_url: "file://FIXTURE_DIR/reference/transcriptome.fa.gz"
+  genome_url: "file://FIXTURE_DIR/reference/genome.fa.gz"
+
+fastp:
+  extra: "--qualified_quality_phred 20 --length_required 30"
+
+salmon:
+  kmer: 31
+  libtype: "A"
+  extra: "--validateMappings --seqBias"
+
+deseq2:
+  design: "~ condition"
+  min_count: 10
+  min_samples: 3
+  alpha: 0.05
+  lfc_shrink: "apeglm"
+  pca_group: "condition"
+
+enrichment:
+  species: "Mus musculus"
+  min_size: 5
+  max_size: 500
+  gene_sets_file: "config/gene_sets.tsv"
+
+contrasts:
+  treated_vs_control: ["condition", "treated", "control"]
+
+annotation:
+  enabled: false
