@@ -69,6 +69,32 @@ def test_a_repeated_run_is_named(workdir):
     assert "more than once" in done.stdout + done.stderr
 
 
+def test_a_run_level_column_in_the_design_is_named_with_its_sample(workdir):
+    edit_config(workdir, lambda c: c["deseq2"].update(design="~ spots + condition"))
+    done = dry_run(workdir)
+    assert done.returncode != 0
+    assert ("design term 'spots' has more than one value among the runs of sample 'trt_3'"
+            in done.stdout + done.stderr)
+
+
+def test_two_layouts_in_one_sample_are_named(workdir):
+    sheet = workdir / "config/samples.tsv"
+    sheet.write_text(sheet.read_text().replace("SRR1000007\ttrt_3\ttreated\tSINGLE", "SRR1000007\ttrt_3\ttreated\tPAIRED"))
+    done = dry_run(workdir)
+    assert done.returncode != 0
+    assert "sample 'trt_3' has runs with different library_layout values" in done.stdout + done.stderr
+
+
+def test_a_sample_with_two_runs_is_imported_once(workdir):
+    done = dry_run(workdir)
+    assert done.returncode == 0, done.stderr[-2000:]
+    plan = done.stdout
+    assert plan.count("results/salmon/SRR1000006/quant.sf") and plan.count("results/salmon/SRR1000007/quant.sf")
+    jobs = {line.split()[0]: int(line.split()[1]) for line in plan.splitlines()
+            if len(line.split()) == 2 and line.split()[1].isdigit()}
+    assert jobs["tximport"] == 1 and jobs["salmon_quant_se"] == 4 and jobs["salmon_quant_pe"] == 3
+
+
 def test_a_wrong_layout_is_named(workdir):
     sheet = workdir / "config/samples.tsv"
     sheet.write_text(sheet.read_text().replace("PAIRED", "paired", 1))

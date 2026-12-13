@@ -4,7 +4,8 @@
 rule deseq2_init:
     """Model fit, variance-stabilized counts, principal components and their
     association with sample-sheet columns and library metrics. An analysis
-    without contrasts gets size factors and the diagnostics, and no model fit."""
+    without contrasts gets size factors and the diagnostics, and no model fit.
+    Library metrics of a sample with several runs are combined per sample."""
     input:
         txi="results/{analysis}/counts/txi.rds",
         samples=config["samples"],

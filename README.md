@@ -60,7 +60,9 @@ Shared outputs land in `results/qc/` (`multiqc_report.html`, `library_metrics.ts
 files, a GEO series matrix and an SRA run table. Every `key: value` sample
 characteristic becomes a column, and the script assigns no label itself. It
 needs no Google Cloud project and no API key. `docs/studies/GSE228031.md` shows
-the command for a 305-sample study.
+the command for a 305-sample study. The sheet has one row per run. The runs of
+one GEO sample share a sample name, and the workflow merges them when it
+imports counts.
 
 ## More than one analysis from one study
 
@@ -265,10 +267,10 @@ Cost is a few cents per study at current API rates.
 
 ## Limits
 
-- The workflow does not merge several runs of one library; it stops when a sample name occurs on more than one run.
 - The pin files cover 64-bit Linux only.
 - The reference is fixed to GENCODE release M39 by its addresses. The gene sets come from the `msigdbr` package, pinned at 25.1.1, and the enrichment log records the MSigDB release that the package reports. The eQTL axis reads a live service: its provenance file records the release that the service reports, but the workflow cannot request a specific release.
 - The workflow tests run 11 of the 31 rules, from salmon output to the convergence table, on synthetic counts. No test runs download, trimming, alignment, `apeglm` shrinkage, enrichment or the report; a dry run checks their wiring.
+- The workflow merges several runs of one sample at import. The test of that step uses synthetic runs in which every transcript has the same effective length. No real study with several runs per sample has run through the workflow.
 - Neither study has a complete run at the current version. GSE42805 ran end to end in November 2026 on an earlier version. For GSE228031 the tables, shuffles and reports come from version 1.1.0 (2026-12-08), on the quantification of 2026-11-30.
 - The detection threshold, the marker panels and the adjusted designs were chosen on GSE228031. No held-out dataset has tested them.
 - Interaction contrasts, matched-null tests for the convergence table, and a DESeq2 against edgeR comparison are not implemented.
@@ -313,7 +315,7 @@ resources/
 | `deseq2.numeric_columns` | `{column: categorical}` or `{column: continuous}` for a sample-sheet column of numbers that a design holds and no contrast uses. The workflow stops without it. |
 | `annotation.wgcna.remove_covariates` | Remove design terms that no contrast uses before the network is built. Default true. |
 
-The workflow validates this file against `workflow/schemas/config.schema.yaml`, and each row of the sample sheet against `workflow/schemas/samples.schema.yaml`, before it plans a job. The sample sheet needs the columns `run`, `sample` and `library_layout`; every other column is free. A run that appears twice stops the workflow.
+The workflow validates this file against `workflow/schemas/config.schema.yaml`, and each row of the sample sheet against `workflow/schemas/samples.schema.yaml`, before it plans a job. The sample sheet needs the columns `run`, `sample` and `library_layout`; every other column is free. A run that appears twice stops the workflow. Several runs may name one sample: the workflow quantifies each run and sums the counts per sample at import. A column that differs between the runs of one sample must stay out of designs, contrasts and subsets ([docs/analyses.md](docs/analyses.md#samples-with-several-runs)).
 
 Non-human studies need the transcriptome and genome URLs changed. `tx2gene.py` parses GENCODE-style pipe-delimited FASTA headers; an Ensembl FASTA needs a GTF-derived map instead.
 
@@ -338,11 +340,11 @@ python -m pytest tests/unit tests/integration/test_validation.py
 Two further layers need R with DESeq2, tximport and WGCNA. A second CI job runs both: the R unit tests in a test environment (`tests/environment.yaml`), and the workflow tests with `--use-conda`, so every tested rule runs in the conda environment that the workflow itself declares. Locally they use the R on the path:
 
 ```bash
-Rscript tests/unit/run_r_tests.R .        # results table, enrichment ranking, module-trait model, component screen
+Rscript tests/unit/run_r_tests.R .        # results table, enrichment ranking, module-trait model, component screen, merging of runs
 python -m pytest tests/integration        # salmon output to convergence table on synthetic data
 ```
 
-The integration test simulates salmon output with known structure: one module driven by treatment, one driven by sex, one driven by neither, a gene with a p-value of zero, and a count outlier. It then checks that every modeled gene reaches the results table, and that the hub axis of each contrast holds genes from the module tied to that contrast and none from the others.
+The integration test simulates salmon output with known structure: one module driven by treatment, one driven by sex, one driven by neither, a gene with a p-value of zero, and a count outlier. It then checks that every modeled gene reaches the results table, and that the hub axis of each contrast holds genes from the module tied to that contrast and none from the others. A second fixture splits 5 of the 16 samples over two runs each, and the test requires the count table and the results tables of the unsplit fixture.
 
 ## References
 

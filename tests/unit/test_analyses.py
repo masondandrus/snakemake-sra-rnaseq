@@ -140,3 +140,57 @@ def test_panel_genes_are_listed_for_a_design_that_holds_the_panel():
     resolved = resolve_analyses(config, sheet())
     assert resolved["plain"]["panel_genes"] == []
     assert resolved["adjusted"]["panel_genes"] == ["Kl", "Ttr"]
+
+
+def split_sheet():
+    """BLA_0 and NAc_3 have two runs each; `spots` differs between the runs of a sample."""
+    samples = sheet().assign(library_layout="PAIRED")
+    extra = samples[samples["sample"].isin(["BLA_0", "NAc_3"])].assign(run=lambda d: d["run"] + "b")
+    samples = pd.concat([samples, extra]).sort_values(["sample", "run"]).reset_index(drop=True)
+    return samples.assign(spots=[str(100 + i) for i in range(len(samples))])
+
+
+def test_a_sample_with_several_runs_keeps_its_runs_and_counts_once():
+    config = dict(BASE, analyses={"BLA": {"subset": {"region": "BLA"}},
+                                  "NAc": {"subset": {"region": "NAc"}, "exclude": ["NAc_3"]}})
+    resolved = resolve_analyses(config, split_sheet())
+    assert resolved["BLA"]["samples"] == [f"BLA_{i}" for i in range(8)]
+    assert resolved["BLA"]["runs"] == ["SRRBLA0", "SRRBLA0b"] + [f"SRRBLA{i}" for i in range(1, 8)]
+    assert resolved["NAc"]["samples"] == [f"NAc_{i}" for i in range(8) if i != 3]
+    assert not {"SRRNAc3", "SRRNAc3b"} & set(resolved["NAc"]["runs"])
+
+
+def test_the_subject_check_counts_samples_and_not_runs():
+    config = dict(BASE, subject_column="mouse", analyses={"BLA": {"subset": {"region": "BLA"}}})
+    assert list(resolve_analyses(config, split_sheet())) == ["BLA"]
+    with pytest.raises(ValueError, match="2 values of 'mouse' have more than one sample"):
+        resolve_analyses(dict(config, analyses={"some": {"exclude": [f"NAc_{i}" for i in range(2, 8)]}}), split_sheet())
+
+
+def test_runs_of_one_sample_must_share_a_layout():
+    samples = split_sheet()
+    samples.loc[samples["run"] == "SRRNAc3b", "library_layout"] = "SINGLE"
+    with pytest.raises(ValueError, match="sample 'NAc_3' has runs with different library_layout"):
+        resolve_analyses(BASE, samples)
+
+
+@pytest.mark.parametrize("change, use", [
+    ({"analyses": {"a": {"design": "~ spots + group", "numeric_columns": {"spots": "continuous"}}}}, "design term"),
+    ({"analyses": {"a": {"contrasts": {"x": ["spots", "101", "100"]}}}}, "contrast 'x': factor"),
+    ({"analyses": {"a": {"subset": {"spots": "100"}}}}, "subset column"),
+    ({"analyses": {"a": {"pca_group": "spots"}}}, "pca_group"),
+    ({"subject_column": "spots"}, "subject_column"),
+])
+def test_a_column_that_differs_between_runs_of_a_sample_is_refused(change, use):
+    with pytest.raises(ValueError) as error:
+        resolve_analyses(dict(BASE, **change), split_sheet())
+    assert f"{use} 'spots' has more than one value among the runs of sample 'BLA_0'" in str(error.value)
+
+
+def test_a_column_with_one_value_per_sample_is_usable_beside_a_run_level_column():
+    samples = split_sheet().assign(lane=lambda d: ["L2" if run.endswith("b") else "L1" for run in d["run"]])
+    config = dict(BASE, analyses={"a": {"design": "~ region + group", "subset": {"region": ["BLA", "NAc"]}}})
+    resolved = resolve_analyses(config, samples)["a"]
+    assert len(resolved["runs"]) == 18 and len(resolved["samples"]) == 16
+    with pytest.raises(ValueError, match="design term 'lane'.*sample 'BLA_0'"):
+        resolve_analyses(dict(BASE, analyses={"a": {"design": "~ lane + group"}}), samples)

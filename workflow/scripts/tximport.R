@@ -3,6 +3,9 @@
 # countsFromAbundance = "lengthScaledTPM" produces counts corrected for both
 # library size and average transcript length, which keeps DESeq2's negative
 # binomial assumptions intact while removing length bias across samples.
+#
+# Every run is imported. The runs of one sample are then merged into one
+# column (lib/collapse_runs.R).
 
 log <- file(snakemake@log[[1]], open = "wt")
 sink(log, type = "output")
@@ -12,6 +15,7 @@ suppressPackageStartupMessages({
   library(tximport)
   library(readr)
 })
+source(file.path(snakemake@scriptdir, "lib", "collapse_runs.R"))
 
 samples <- read.delim(snakemake@input[["samples"]], stringsAsFactors = FALSE)
 runs <- unlist(snakemake@params[["runs"]])
@@ -36,8 +40,9 @@ txi <- tximport(
   countsFromAbundance = "lengthScaledTPM"
 )
 
-colnames(txi$counts) <- samples$sample
-colnames(txi$abundance) <- samples$sample
+txi <- collapse_runs(txi, samples$sample)
+colnames(txi$counts) <- unique(samples$sample)
+colnames(txi$abundance) <- unique(samples$sample)
 
 write_counts <- function(mat, path) {
   df <- data.frame(gene_id = rownames(mat), mat, check.names = FALSE)
@@ -49,4 +54,5 @@ write_counts(round(txi$abundance, 3), snakemake@output[["tpm"]])
 saveRDS(txi, snakemake@output[["rds"]])
 
 cat("genes:", nrow(txi$counts), " samples:", ncol(txi$counts), "\n")
+cat("runs:", nrow(samples), " samples with several runs:", sum(table(samples$sample) > 1), "\n")
 sessionInfo()

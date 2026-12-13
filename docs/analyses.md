@@ -60,7 +60,10 @@ when:
 - a subset or an exclusion leaves no samples, or names a sample that is absent;
 - a contrast's factor is not in the design, or no sample in the analysis has
   the numerator or the denominator;
-- one sample name occurs on more than one run (the workflow does not merge runs);
+- the runs of one sample have different `library_layout` values;
+- a design term, a contrast factor, a subset column, `pca_group` or
+  `subject_column` is a column whose value differs between the runs of one
+  sample (see [Samples with several runs](#samples-with-several-runs));
 - `subject_column` is set, the analysis has contrasts, a subject has more than
   one sample, and the design has no term for the subject column;
 - a design term is a sample-sheet column that holds only numbers, no contrast
@@ -86,7 +89,7 @@ The log of the model fit lists every design term with the reading it got.
 
 ## Library metrics
 
-`results/qc/library_metrics.tsv` has one row per library:
+`results/qc/library_metrics.tsv` has one row per run:
 
 | Column | Source |
 |---|---|
@@ -103,6 +106,76 @@ from genomic DNA. A low mapping rate with a low decoy fraction points to reads
 that are not from the reference at all.
 
 A design may name a numeric metric as a covariate.
+
+## Samples with several runs
+
+A sequencing center often splits one library over several lanes, and the
+Sequence Read Archive then holds several runs for one sample. The sample sheet
+has one row per run. Rows with the same `sample` name form one sample:
+
+```
+run         sample  group  library_layout  spots
+SRR0000001  BLA_m1  H24    PAIRED          21500000
+SRR0000002  BLA_m1  H24    PAIRED          19800000
+SRR0000003  BLA_m2  S24    PAIRED          40200000
+```
+
+The workflow downloads, trims and quantifies each run separately, so every
+path under `results/fastq/`, `results/qc/` and `results/salmon/` names a run.
+The `tximport` rule imports every run of an analysis with
+`countsFromAbundance = "lengthScaledTPM"` and then merges the runs of each
+sample (`workflow/scripts/lib/collapse_runs.R`):
+
+| Quantity | Value for a sample with several runs |
+|---|---|
+| Gene counts | The sum of the runs' counts. |
+| Transcripts per million (TPM) | The mean of the runs' values, weighted by each run's total count. |
+| Average transcript length | The mean of the runs' values, weighted by the gene's count in each run. A gene without counts in the sample takes the weights of the TPM row. |
+
+`gene_counts.tsv`, `gene_tpm.tsv`, `marker_scores.tsv`, the DESeq2 column
+data, the component screen, the co-expression network and the label shuffles
+hold one column or one row per sample. In the column data, `run` lists the
+runs of a sample, joined by `;`. DESeq2 reads the counts only; it does not use
+the length matrix of length-scaled counts.
+
+When every sample has one run, the merge functions return their input
+unchanged. In a sheet that mixes both kinds, a sample with one run keeps its
+imported values. tximport scales the counts before the merge, with each gene's
+mean length over all imported runs, so a sample with two runs enters that mean
+twice.
+
+`results/qc/library_metrics.tsv` keeps one row per run. The model and the
+component screen need one value per sample, so `deseq2_init` combines the rows
+of a sample with several runs:
+
+| Metric | Value for a sample with several runs |
+|---|---|
+| `read_pairs`, `mapped_fragments` | The sum over the runs. |
+| Every other numeric metric (rates, fractions, `insert_size_peak`) | The mean over the runs, weighted by `read_pairs`. |
+| `library_type`, `top_gene` | The value of the run with the most `read_pairs`. |
+
+A metric that one run lacks is missing for the sample. When one run lacks
+`read_pairs`, the sample has no averages and no text values.
+
+What the sample sheet may and may not hold:
+
+- A run appears once. A second row for the same run stops the workflow.
+- All runs of one sample have the same `library_layout`.
+- A column may differ between the runs of one sample, for example `spots` or
+  a lane number. Such a column describes runs. The workflow stops before any
+  job when a design, a contrast, a `subset`, `pca_group` or `subject_column`
+  names it, and the message names the column and a sample. The column data
+  and the component screen leave the column out, and the log of `deseq2_init`
+  lists it.
+- Every other column holds one value per sample and works as before.
+- `exclude` takes sample names and removes every run of a named sample.
+- The subject check counts samples per subject. Two runs of one sample count
+  as one sample.
+
+`geo_sample_sheet.py` gives the runs of one Gene Expression Omnibus sample the
+same sample name. `fetch_sra_metadata.py` (experimental) appends `_1`, `_2`
+and so on to a repeated sample name, so each run becomes its own sample; edit
+the names in its sheet to merge the runs.
 
 ## Component screen
 

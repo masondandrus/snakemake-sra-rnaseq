@@ -2,6 +2,7 @@
 
 An analysis is a subset of the sample sheet with its own design and contrasts.
 Download, trimming and quantification run once and every analysis shares them.
+A sample may have several runs; the workflow merges them when it imports counts.
 """
 
 import re
@@ -34,8 +35,22 @@ def _as_list(value):
     return value if isinstance(value, list) else [value]
 
 
+def run_level_columns(samples):
+    """{column: sample} for each column whose value differs between runs of one sample."""
+    found = {}
+    for column in samples.columns:
+        if column in ("run", "sample"):
+            continue
+        values = samples.groupby("sample", sort=False)[column].nunique(dropna=False)
+        if (values > 1).any():
+            found[column] = str(values.index[values > 1][0])
+    return found
+
+
 def resolve_analyses(config, samples):
     """Return {name: settings} with the runs and samples of each analysis.
+
+    `runs` lists every run of the analysis and `samples` lists each sample once.
 
     Without an `analyses` block there is one analysis, "main", built from the
     top-level `deseq2` and `contrasts` blocks.
@@ -52,6 +67,23 @@ def resolve_analyses(config, samples):
         raise ValueError(f"marker panel names must be letters, digits and '_': {invalid}")
     if subject and subject not in samples.columns:
         raise ValueError(f"subject_column '{subject}' is not a column of the sample sheet")
+    run_level = run_level_columns(samples)
+    if "library_layout" in run_level:
+        raise ValueError(
+            f"sample '{run_level['library_layout']}' has runs with different library_layout values. "
+            "All runs of one sample must have the same layout."
+        )
+
+    def one_value_per_sample(column, use):
+        if column in run_level:
+            raise ValueError(
+                f"{use} '{column}' has more than one value among the runs of sample "
+                f"'{run_level[column]}'. The workflow merges the runs of a sample, so a column that a "
+                "design, a contrast, a subset, pca_group or subject_column names must hold one value per sample."
+            )
+
+    if subject:
+        one_value_per_sample(subject, "subject_column")
 
     resolved = {}
     for name, spec in declared.items():
@@ -66,6 +98,7 @@ def resolve_analyses(config, samples):
         for column, wanted in (spec.get("subset") or {}).items():
             if column not in samples.columns:
                 raise ValueError(f"analysis '{name}': subset column '{column}' is not in the sample sheet")
+            one_value_per_sample(column, f"analysis '{name}': subset column")
             rows = rows[rows[column].isin([str(v) for v in _as_list(wanted)])]
         excluded = [str(s) for s in spec.get("exclude") or []]
         unknown = sorted(set(excluded) - set(rows["sample"]))
@@ -74,12 +107,6 @@ def resolve_analyses(config, samples):
         rows = rows[~rows["sample"].isin(excluded)]
         if rows.empty:
             raise ValueError(f"analysis '{name}' selects no samples")
-        if rows["sample"].duplicated().any():
-            repeated = sorted(rows.loc[rows["sample"].duplicated(), "sample"].unique())
-            raise ValueError(
-                f"analysis '{name}': sample names occur on more than one run: {repeated}. "
-                "The workflow does not merge runs of one sample."
-            )
 
         settings = {key: spec.get(key, base.get(key)) for key in SETTINGS}
         contrasts = spec["contrasts"] if "contrasts" in spec else config.get("contrasts")
@@ -95,6 +122,8 @@ def resolve_analyses(config, samples):
                 f"analysis '{name}': design terms {missing} are neither sample-sheet columns "
                 "nor library metrics nor marker panels"
             )
+        for term in sorted(terms & set(samples.columns)):
+            one_value_per_sample(term, f"analysis '{name}': design term")
         if settings["contrast_detection"] is None:
             settings["contrast_detection"] = DEFAULT_CONTRAST_DETECTION
         if not 0 <= float(settings["contrast_detection"]) <= 1:
@@ -118,6 +147,7 @@ def resolve_analyses(config, samples):
             factor, numerator, denominator = (str(v) for v in contrast)
             if factor not in samples.columns:
                 raise ValueError(f"analysis '{name}', contrast '{label}': '{factor}' is not a sample-sheet column")
+            one_value_per_sample(factor, f"analysis '{name}', contrast '{label}': factor")
             if factor not in terms:
                 raise ValueError(f"analysis '{name}', contrast '{label}': '{factor}' is not in the design {settings['design']}")
             levels = set(rows[factor])
@@ -149,7 +179,7 @@ def resolve_analyses(config, samples):
         })
 
         if subject and contrasts and subject not in terms and not spec.get("allow_repeated_subjects"):
-            counts = rows[subject].value_counts()
+            counts = rows.drop_duplicates("sample")[subject].value_counts()
             repeated = sorted(counts[counts > 1].index)
             if repeated:
                 raise ValueError(
@@ -161,11 +191,13 @@ def resolve_analyses(config, samples):
 
         if not settings["pca_group"]:
             settings["pca_group"] = next(iter(contrasts.values()))[0] if contrasts else None
+        if settings["pca_group"]:
+            one_value_per_sample(settings["pca_group"], f"analysis '{name}': pca_group")
         resolved[name] = dict(
             settings,
             contrasts={str(k): [str(v) for v in c] for k, c in contrasts.items()},
             runs=rows["run"].tolist(),
-            samples=rows["sample"].tolist(),
+            samples=rows["sample"].drop_duplicates().tolist(),
             subject=subject,
         )
     return resolved

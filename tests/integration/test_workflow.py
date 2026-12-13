@@ -358,3 +358,50 @@ def test_shuffled_labels_are_refitted_and_compared(by_sex, large):
     assert (summary["max_hits_shuffled"] < summary["hits_real"]).all()
     assert (summary["share_at_least_real"] == 0.25).all()
     assert not (large / "results/main/deseq2/label_shuffle_summary.tsv").exists()
+
+
+@pytest.fixture(scope="module")
+def split(tmp_path_factory):
+    workdir = tmp_path_factory.mktemp("split_runs")
+    run(workdir, ["--design", "~ sex + condition", "--sex-contrast", "--split-runs"], [],
+        ["results/main/deseq2/treated_vs_control.results.tsv", "results/main/deseq2/F_vs_M.results.tsv"])
+    return workdir
+
+
+def test_runs_of_one_sample_give_the_tables_of_the_unsplit_sample(split, large):
+    sheet = pd.read_csv(split / "config/samples.tsv", sep="\t")
+    assert len(sheet) == 21 and sheet["sample"].nunique() == 16
+    assert len(pd.read_csv(large / "config/samples.tsv", sep="\t")) == 16
+
+    merged = pd.read_csv(split / "results/main/counts/gene_counts.tsv", sep="\t")
+    whole = pd.read_csv(large / "results/main/counts/gene_counts.tsv", sep="\t")
+    assert list(merged.columns) == ["gene_id"] + list(sheet["sample"].drop_duplicates())
+    pd.testing.assert_frame_equal(merged, whole, check_exact=False, rtol=1e-9, atol=1e-6)
+
+    merged_tpm = pd.read_csv(split / "results/main/counts/gene_tpm.tsv", sep="\t")
+    whole_tpm = pd.read_csv(large / "results/main/counts/gene_tpm.tsv", sep="\t")
+    pd.testing.assert_frame_equal(merged_tpm, whole_tpm, check_exact=False, rtol=1e-9, atol=2e-3)
+
+    assert samples_in(split, "main") == 16 and modeled_genes(split) == modeled_genes(large)
+    for contrast in ("treated_vs_control", "F_vs_M"):
+        pd.testing.assert_frame_equal(results(split, contrast), results(large, contrast),
+                                      check_exact=False, rtol=1e-6, atol=1e-12)
+
+
+def test_library_metrics_stay_per_run_and_reach_the_screen_per_sample(split, large):
+    sheet = pd.read_csv(split / "config/samples.tsv", sep="\t")
+    metrics = pd.read_csv(split / "results/qc/library_metrics.tsv", sep="\t")
+    assert list(metrics["run"]) == list(sheet["run"])
+    log = (split / "logs/main/deseq2/init.log").read_text()
+    assert "differ between runs of one sample: spots" in log
+
+    screen = pd.read_csv(split / "results/main/deseq2/pc_associations.tsv", sep="\t")
+    assert "spots" not in set(screen["covariate"])
+    assert (screen["n"] == 16).all()
+    whole = pd.read_csv(large / "results/main/deseq2/pc_associations.tsv", sep="\t")
+    keys = ["covariate", "component"]
+    both = screen.merge(whole, on=keys, suffixes=("_split", "_whole"))
+    for covariate, tolerance in (("condition", 1e-9), ("sex", 1e-9), ("duplication_rate", 1e-9), ("read_pairs", 1e-4)):
+        rows = both[both["covariate"] == covariate]
+        assert len(rows) == 5
+        assert (rows["r_squared_split"] - rows["r_squared_whole"]).abs().max() < tolerance
