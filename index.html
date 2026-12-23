@@ -55,6 +55,11 @@
   }
   .open:hover, .open:focus { background: #08475d; }
   .size { color: var(--muted); font-size: 0.85rem; margin-left: 0.6rem; }
+  .notice {
+    background: #fff8ee; border: 1px solid #ead9bd; border-left: 4px solid var(--flag);
+    border-radius: 4px; padding: 0.9rem 1.2rem; margin: 1.4rem 0; font-size: 0.95rem;
+  }
+  .notice p { margin: 0.4rem 0; }
   footer { margin-top: 3rem; padding-top: 1.1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9rem; }
 </style>
 </head>
@@ -69,8 +74,15 @@
     (Browne et al., 2023, <a href="https://doi.org/10.1126/sciadv.adg8558">Science Advances</a>):
     101 RNA sequencing libraries from the basolateral amygdala and the nucleus accumbens.
     All three reports cover the same contrast, heroin against saline 24 hours after the last session.
-    Read them in order. The first shows a result, the second shows what produced it,
-    and the third shows the one contrast that exceeded its shuffled background.</p>
+    Read them in order. The first shows a result, the second shows which model term removes it,
+    and the third shows the contrast that came closest to its shuffled background.</p>
+
+  <div class="notice">
+    <p><strong>Corrected on 23 December 2026.</strong> The reports were written on 2 December, and their gene counts stand.
+      The label shuffles were redone on 8 December: 100 refits per contrast, with the labels shuffled between the two groups of that contrast.
+      The numbers on this page come from that analysis. The <em>Shuffled labels</em> section inside each report still shows the earlier 20 refits.</p>
+    <p>On 23 December the amygdala contrast was also refitted with each adjustment term alone. The reports will be regenerated with the next release.</p>
+  </div>
 
   <h2>The reports</h2>
 
@@ -81,9 +93,9 @@
     <ul>
       <li>Under <em>Components against sample and library variables</em>, the first component holds 30% of the variance,
         and a marker score for choroid plexus tissue explains 93% of it.</li>
-      <li>The top gene in the table, <code>Prlr</code>, is one of the nine choroid plexus markers.</li>
-      <li>Under <em>Shuffled labels</em>, none of 20 refits with shuffled group labels gave more than 5 genes.
-        The groups therefore differ in something systematic, and the component table identifies it as tissue composition.</li>
+      <li>The top gene in the table, <code>Prlr</code>, is one of the nine choroid plexus markers, and four of the 84 genes are markers of that panel.</li>
+      <li>With the labels of these two groups shuffled 100 times, 2 refits gave 84 genes or more (286 and 398).
+        The share is 0.030 with the real labels counted. The component table shows that the largest pattern in these libraries follows the choroid plexus score.</li>
     </ul>
     <a class="open" href="reports/BLA_H24_vs_S24.report.html">Open report 1</a><span class="size">4.0 MB</span>
   </div>
@@ -94,7 +106,10 @@
     <p class="model">Design <code>~ choroid_plexus + striatal_spiny_neuron + kept_fraction + group</code>, same 50 libraries</p>
     <ul>
       <li>The model now holds the choroid plexus score, a striatal marker score, and the fraction of reads kept after trimming.</li>
-      <li>No gene remains. The 84 genes of report 1 followed the amount of choroid plexus tissue in each dissection.</li>
+      <li>No gene remains at adjusted p &lt; 0.05. The choroid plexus score accounts for that. With the score as the only added term,
+        1 of the 84 genes remains and the 84 fold changes fall to a median of 40% of their size. The striatal score alone leaves 83 of the 84 in place, and the kept fraction alone leaves 70.</li>
+      <li>The score comes from nine marker genes measured in the same libraries. <code>Ttr</code> exceeds 1,000 transcripts per million in 5 of 11 heroin libraries and 1 of 7 saline libraries.
+        The amount of choroid plexus tissue in each punch, an effect of heroin on those genes, or both can produce that difference, and these data cannot separate them.</li>
     </ul>
     <a class="open" href="reports/BLA_adjusted_H24_vs_S24.report.html">Open report 2</a><span class="size">3.7 MB</span>
   </div>
@@ -104,10 +119,10 @@
     <h3>3. Accumbens, adjusted model</h3>
     <p class="model">Design <code>~ cortical_excitatory + kept_fraction + group</code>, 51 libraries</p>
     <ul>
-      <li>Under <em>Shuffled labels</em>, no refit of 20 gave more than 2 genes. Of the eight contrasts in the adjusted models,
-        this is the only one in which the real labels gave more genes than every shuffled refit.</li>
+      <li>With the labels of these two groups shuffled 100 times, 5 refits gave five genes or more, and the largest gave 50. The share is 0.059 with the real labels counted.
+        No contrast of the adjusted models stands above its shuffled background at 0.05. This one comes closest.</li>
       <li>The summary flags one of the five genes: a single library carries it (Cook's distance above DESeq2's threshold).</li>
-      <li>One contrast in eight reaches this by chance about one time in three, so the five genes are candidates for follow-up.</li>
+      <li>The five genes are exploratory candidates.</li>
     </ul>
     <a class="open" href="reports/NAc_adjusted_H24_vs_S24.report.html">Open report 3</a><span class="size">3.9 MB</span>
   </div>
@@ -120,6 +135,7 @@
   <footer>
     Reports written on 2 December 2026 by the <code>report_html</code> rule at commit <code>08119d0</code>,
     with R 4.3.3 and DESeq2 1.42.0. Each report is a single self-contained file.
+    The text of this page was corrected on 23 December 2026. The three reports are unchanged.
   </footer>
 </main>
 </body>
