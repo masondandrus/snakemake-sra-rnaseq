@@ -11,6 +11,7 @@ rule deseq2_init:
         samples=config["samples"],
         metrics="results/qc/library_metrics.tsv",
         markers="results/{analysis}/counts/marker_scores.tsv",
+        helpers=script_lib("pc_association.R", "collapse_runs.R", "column_types.R"),
     output:
         dds="results/{analysis}/deseq2/dds.rds",
         vst="results/{analysis}/deseq2/vst.rds",
@@ -41,6 +42,7 @@ rule deseq2_results:
     input:
         dds="results/{analysis}/deseq2/dds.rds",
         tx2gene="resources/reference/tx2gene.tsv",
+        helpers=script_lib("results_table.R", "contrast_test.R"),
     output:
         tsv="results/{analysis}/deseq2/{contrast}.results.tsv",
         ma=report("results/{analysis}/deseq2/{contrast}.ma.png", category="Differential expression"),
@@ -68,6 +70,7 @@ rule label_shuffle:
     for an analysis with deseq2.label_shuffles above 0."""
     input:
         dds="results/{analysis}/deseq2/dds.rds",
+        helpers=script_lib("results_table.R", "contrast_test.R", "label_shuffle.R"),
     output:
         tsv="results/{analysis}/deseq2/label_shuffle.tsv",
         summary="results/{analysis}/deseq2/label_shuffle_summary.tsv",
@@ -89,11 +92,13 @@ rule label_shuffle:
 
 
 rule fgsea:
-    """Rank-based enrichment on every modeled gene with a Wald statistic.
+    """Rank-based enrichment on every tested gene, ranked by the stat column
+    of the results table (Wald statistic, or likelihood ratio quantile).
     The gene sets come from msigdbr, or from enrichment.gene_sets_file."""
     input:
         results="results/{analysis}/deseq2/{contrast}.results.tsv",
         gene_sets=ENRICH.get("gene_sets_file") or [],
+        helpers=script_lib("ranking.R", "gene_sets.R"),
     output:
         tsv="results/{analysis}/enrichment/{contrast}.gsea.tsv",
         ranks="results/{analysis}/enrichment/{contrast}.ranks.tsv",

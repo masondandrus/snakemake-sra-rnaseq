@@ -110,7 +110,70 @@ def pick(df, *candidates):
     return None
 
 
-def from_ratgtex(region: str, qval: float, url: str | None):
+def select_rows(df, statistic, qval, pvalue, q_names, p_names, where):
+    """Filter a table on its q-value or its p-value column.
+
+    Returns the rows kept, the column that holds the statistic (or None), and
+    a record of what was done. A p-value is never filtered at the q-value
+    threshold: a table that holds p-values only stops the run until the axis
+    entry says which rule to apply.
+    """
+    q_col, p_col = pick(df, *q_names), pick(df, *p_names)
+    if statistic is None:
+        if q_col is not None:
+            statistic = "qvalue"
+        elif p_col is not None:
+            sys.exit(
+                f"{where} has no q-value column. It holds p-values in '{p_col}'.\n"
+                f"Columns found: {list(df.columns)}\n"
+                "A p-value is not filtered at the q-value threshold. Add one of these to the axis entry:\n"
+                "  statistic: pvalue   with a pvalue threshold, to filter on that column\n"
+                "  statistic: none     to take every gene that the table lists"
+            )
+        else:
+            statistic = "none"
+    if statistic == "qvalue":
+        if q_col is None:
+            sys.exit(f"The axis asks for a q-value filter, but {where} has no q-value column. "
+                     f"Columns found: {list(df.columns)}")
+        kept = df[df[q_col].astype(float) <= qval]
+        return kept, q_col, {"statistic": "qvalue", "statistic_column": q_col, "threshold": qval}
+    if statistic == "pvalue":
+        if p_col is None:
+            sys.exit(f"The axis asks for a p-value filter, but {where} has no p-value column. "
+                     f"Columns found: {list(df.columns)}")
+        if pvalue is None:
+            sys.exit("An eqtl axis with statistic: pvalue needs a pvalue threshold on the axis entry.")
+        kept = df[df[p_col].astype(float) <= pvalue]
+        return kept, p_col, {"statistic": "pvalue", "statistic_column": p_col, "threshold": pvalue}
+    column = q_col if q_col is not None else p_col
+    carried = "qvalue" if q_col is not None else ("pvalue" if p_col is not None else None)
+    return df, column, {"statistic": "none", "statistic_column": column, "threshold": None,
+                        "carried": carried}
+
+
+def gene_table(rows, gene_col, column, record, var_col):
+    """One row per gene with the strongest association, and the statistic
+    under a name that says what it is."""
+    out = pd.DataFrame({"gene_id": rows[gene_col].astype(str).str.replace(r"\.\d+$", "", regex=True)})
+    kind = record["statistic"] if record["statistic"] != "none" else record.get("carried")
+    name = {"qvalue": "eqtl_qval", "pvalue": "eqtl_pval"}.get(kind)
+    if name:
+        out[name] = rows[column].astype(float).to_numpy()
+        out = out.assign(eqtl_variant=rows[var_col].astype(str).to_numpy() if var_col else "")
+        out = out.sort_values(name, kind="stable")
+    else:
+        out = out.assign(eqtl_variant=rows[var_col].astype(str).to_numpy() if var_col else "")
+    out = out.drop_duplicates("gene_id", keep="first")
+    out.attrs["record"] = record
+    return out
+
+
+RATGTEX_Q = ("qval", "qvalue")
+RATGTEX_P = ("pval_beta", "pval_perm", "pval_nominal")
+
+
+def from_ratgtex(region: str, qval: float, url: str | None, statistic=None, pvalue=None):
     if region not in RATGTEX_TISSUES:
         sys.exit(
             f"'{region}' is not a RatGTEx tissue. Available:\n  "
@@ -121,7 +184,6 @@ def from_ratgtex(region: str, qval: float, url: str | None):
 
     tissue_col = pick(df, "tissue", "Tissue")
     gene_col = pick(df, "gene_id", "gene", "phenotype_id")
-    q_col = pick(df, "qval", "qvalue", "pval_beta")
     var_col = pick(df, "variant_id", "variant", "top_variant_id")
 
     if tissue_col is None or gene_col is None:
@@ -135,19 +197,8 @@ def from_ratgtex(region: str, qval: float, url: str | None):
     if sub.empty:
         sys.exit(f"No rows for tissue '{region}' in {src}")
 
-    if q_col is not None:
-        sub = sub[sub[q_col].astype(float) <= qval]
-
-    out = pd.DataFrame(
-        {
-            "gene_id": sub[gene_col].astype(str).str.replace(r"\.\d+$", "", regex=True),
-            "eqtl_qval": sub[q_col].astype(float) if q_col else float("nan"),
-            "eqtl_variant": sub[var_col].astype(str) if var_col else "",
-        }
-    )
-    # One row per gene: keep the strongest association.
-    out = out.sort_values("eqtl_qval").drop_duplicates("gene_id", keep="first")
-    return out, src
+    sub, column, record = select_rows(sub, statistic, qval, pvalue, RATGTEX_Q, RATGTEX_P, src)
+    return gene_table(sub, gene_col, column, record, var_col), src
 
 
 def resource_release(source: str, url: str | None, reported=None) -> str:
@@ -166,7 +217,7 @@ def resource_release(source: str, url: str | None, reported=None) -> str:
     return ", ".join(reported) if reported else "not reported by the service"
 
 
-def from_gtex_api(region: str, qval: float):
+def from_gtex_api(region: str, qval: float, statistic=None, pvalue=None):
     """Page the GTEx v2 eGene endpoint for one tissue."""
     import requests
 
@@ -202,59 +253,42 @@ def from_gtex_api(region: str, qval: float):
 
     df = pd.DataFrame(rows)
     gene_col = pick(df, "gencodeId", "geneId", "gene_id")
-    q_col = pick(df, "qValue", "qval", "pValue")
     if gene_col is None:
         sys.exit(
             f"Unexpected GTEx schema. Keys found: {list(df.columns)[:20]}\n"
             "Set source: file with a downloaded eGene table instead."
         )
-    if q_col:
-        df = df[df[q_col].astype(float) <= qval]
-    out = pd.DataFrame({
-        "gene_id": df[gene_col].astype(str).str.replace(r"\.\d+$", "", regex=True),
-        "eqtl_qval": df[q_col].astype(float) if q_col else float("nan"),
-        "eqtl_variant": df[pick(df, "variantId", "variant_id")].astype(str)
-        if pick(df, "variantId", "variant_id") else "",
-    })
-    out = out.sort_values("eqtl_qval").drop_duplicates("gene_id", keep="first")
-    out.attrs["reported_release"] = list(df["datasetId"].unique()) if "datasetId" in df.columns else []
+    reported = list(df["datasetId"].unique()) if "datasetId" in df.columns else []
+    df, column, record = select_rows(df, statistic, qval, pvalue, ("qValue", "qval"),
+                                     ("empiricalPValue", "pValue"), "The GTEx eGene service")
+    out = gene_table(df, gene_col, column, record, pick(df, "variantId", "variant_id"))
+    out.attrs["reported_release"] = reported
     return out, GTEX_API + GTEX_EGENE_PATH
 
 
-def from_gtex(region: str, qval: float, url: str | None):
+def from_gtex(region: str, qval: float, url: str | None, statistic=None, pvalue=None):
     if not url:
-        return from_gtex_api(region, qval)
+        return from_gtex_api(region, qval, statistic, pvalue)
     df = read_table(http_get(url), url)
     gene_col = pick(df, "gene_id", "phenotype_id", "gene")
-    q_col = pick(df, "qval", "qvalue", "pval_beta", "pval_nominal")
     var_col = pick(df, "variant_id", "variant")
     if gene_col is None:
         sys.exit(f"No gene column in {url}. Columns: {list(df.columns)}")
-    if q_col is not None:
-        df = df[df[q_col].astype(float) <= qval]
-    out = pd.DataFrame(
-        {
-            "gene_id": df[gene_col].astype(str).str.replace(r"\.\d+$", "", regex=True),
-            "eqtl_qval": df[q_col].astype(float) if q_col else float("nan"),
-            "eqtl_variant": df[var_col].astype(str) if var_col else "",
-        }
-    )
-    out = out.sort_values("eqtl_qval").drop_duplicates("gene_id", keep="first")
-    return out, url
+    df, column, record = select_rows(df, statistic, qval, pvalue, ("qval", "qvalue"),
+                                     ("pval_beta", "pval_perm", "pval_nominal"), url)
+    return gene_table(df, gene_col, column, record, var_col), url
 
 
-def from_file(path: str, qval: float):
+def from_file(path: str, qval: float, statistic=None, pvalue=None):
+    """A table with gene_id and, optionally, eqtl_qval or eqtl_pval and
+    eqtl_variant. A table with neither statistic is taken as a list of genes."""
     if not path:
         sys.exit("An eqtl axis with source: file needs a url entry holding the path of the table.")
-    df = pd.read_csv(path, sep="\t")
+    df = pd.read_csv(path, sep="\t", dtype={"gene_id": str})
     if "gene_id" not in df.columns:
         sys.exit(f"{path} must have a gene_id column. Found: {list(df.columns)}")
-    if "eqtl_qval" in df.columns:
-        df = df[df["eqtl_qval"].astype(float) <= qval]
-    for c in ("eqtl_qval", "eqtl_variant"):
-        if c not in df.columns:
-            df[c] = "" if c.endswith("variant") else float("nan")
-    return df[["gene_id", "eqtl_qval", "eqtl_variant"]], path
+    df, column, record = select_rows(df, statistic, qval, pvalue, ("eqtl_qval",), ("eqtl_pval",), path)
+    return gene_table(df, "gene_id", column, record, pick(df, "eqtl_variant")), path
 
 
 def main() -> None:
@@ -262,7 +296,12 @@ def main() -> None:
     ap.add_argument("--axis", default="eQTL", help="axis name used to prefix columns")
     ap.add_argument("--source", default="gtex", choices=["ratgtex", "gtex", "file"])
     ap.add_argument("--region", required=True, help="tissue/region code, e.g. NAcc")
-    ap.add_argument("--qval", type=float, default=0.05)
+    ap.add_argument("--qval", type=float, default=0.05, help="threshold for a q-value column")
+    ap.add_argument("--statistic", default=None, choices=["qvalue", "pvalue", "none"],
+                    help="which column to filter on; by default the q-value column, and the "
+                         "run stops when the table holds p-values only")
+    ap.add_argument("--pvalue", type=float, default=None,
+                    help="threshold for statistic: pvalue")
     ap.add_argument("--url", default=None, help="override or local path for source: file")
     ap.add_argument("--species", default=None,
                     help="species declared on the axis entry; required for source: file")
@@ -273,15 +312,17 @@ def main() -> None:
     species = resolve_species(args.source, args.species)
 
     if args.source == "ratgtex":
-        table, src = from_ratgtex(args.region, args.qval, args.url)
+        table, src = from_ratgtex(args.region, args.qval, args.url, args.statistic, args.pvalue)
     elif args.source == "gtex":
-        table, src = from_gtex(args.region, args.qval, args.url)
+        table, src = from_gtex(args.region, args.qval, args.url, args.statistic, args.pvalue)
     else:
-        table, src = from_file(args.url, args.qval)
+        table, src = from_file(args.url, args.qval, args.statistic, args.pvalue)
 
+    record = table.attrs["record"]
     release = resource_release(args.source, args.url, table.attrs.get("reported_release"))
     table = table.rename(columns={
         "eqtl_qval": f"{args.axis}_qval",
+        "eqtl_pval": f"{args.axis}_pval",
         "eqtl_variant": f"{args.axis}_variant",
     })
 
@@ -300,12 +341,18 @@ def main() -> None:
         "url": src,
         "release": release,
         "region": args.region,
-        "qval_threshold": args.qval,
+        "statistic": record["statistic"],
+        "statistic_column": record["statistic_column"],
+        "threshold": record["threshold"],
         "n_genes": int(len(table)),
     }
     pathlib.Path(args.provenance).write_text(json.dumps(prov, indent=2))
 
     print(f"{len(table)} eQTL genes for region {args.region} -> {out}")
+    if record["statistic"] == "none":
+        print("no filter applied: every gene that the table lists is on the axis")
+    else:
+        print(f"filter: {record['statistic_column']} <= {record['threshold']} ({record['statistic']})")
     print(f"resource species: {species}")
 
 

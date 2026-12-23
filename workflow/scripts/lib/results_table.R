@@ -29,8 +29,11 @@ contrast_detection <- function(counts, group, contrast, min_count, fraction) {
   )
   out$n_required <- required
   enough <- out$n_detected_numerator + out$n_detected_denominator >= required
-  zero <- rowSums(counts[, numerator, drop = FALSE]) == 0 |
-    rowSums(counts[, denominator, drop = FALSE]) == 0
+  zero_numerator <- rowSums(counts[, numerator, drop = FALSE]) == 0
+  zero_denominator <- rowSums(counts[, denominator, drop = FALSE]) == 0
+  zero <- zero_numerator | zero_denominator
+  out$zero_group <- ifelse(zero_numerator & zero_denominator, "both",
+                           ifelse(zero_numerator, "numerator", ifelse(zero_denominator, "denominator", "")))
   out$reason <- ifelse(!enough, "low_detection", ifelse(zero, "zero_in_one_group", ""))
   if (fraction <= 0) out$reason <- ""
   out$keep <- out$reason == ""
@@ -89,6 +92,22 @@ pooled_padj <- function(wald, lrt = NULL, base_mean_cutoff = 0) {
   stats::p.adjust(p, method = "BH")
 }
 
+# Direction of a gene at zero in one group: down when the numerator group is
+# the one at zero, up when the denominator group is. Without that column the
+# sign of the Wald estimate is used. A gene with neither gets no direction, so
+# it gets no statistic and stays out of the enrichment ranking.
+lrt_direction <- function(ids, detection, dropped) {
+  direction <- rep(NA_real_, length(ids))
+  if (!is.null(detection) && "zero_group" %in% names(detection)) {
+    zero_group <- detection[ids, "zero_group"]
+    direction <- ifelse(zero_group == "numerator", -1, ifelse(zero_group == "denominator", 1, NA_real_))
+  }
+  estimate <- sign(dropped[ids, "log2FoldChange"])
+  estimate[!is.na(estimate) & estimate == 0] <- NA_real_
+  direction[is.na(direction)] <- estimate[is.na(direction)]
+  direction
+}
+
 padj_status <- function(base_mean, pvalue, padj) {
   ifelse(!is.na(padj), "tested",
     ifelse(base_mean == 0, "no_counts",
@@ -122,8 +141,7 @@ assemble_results <- function(wald, final, sym, dropped = NULL, detection = NULL,
     dropped$padj <- NA_real_
     dropped_ids <- rownames(dropped)
     if (length(lrt_ids)) {
-      direction <- sign(dropped[lrt_ids, "log2FoldChange"])
-      direction[is.na(direction) | direction == 0] <- 1
+      direction <- lrt_direction(lrt_ids, detection, dropped)
       dropped[lrt_ids, "stat"] <- direction * stats::qnorm(lrt$pvalue / 2, lower.tail = FALSE)
       dropped[lrt_ids, "pvalue"] <- lrt$pvalue
       dropped[lrt_ids, "lfcSE"] <- NA_real_

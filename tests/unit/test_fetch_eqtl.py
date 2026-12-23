@@ -92,3 +92,90 @@ def test_the_gtex_service_release_is_read_from_its_records(fetch_eqtl, monkeypat
     assert list(table["gene_id"]) == ["ENSG00000000001"]
     assert table.attrs["reported_release"] == ["gtex_v8"]
     assert fetch_eqtl.resource_release("gtex", None, table.attrs["reported_release"]) == "gtex_v8"
+
+
+RATGTEX_P_ONLY = (
+    b"tissue\tgene_id\tpval_beta\tvariant_id\n"
+    b"NAcc\tENSRNOG00000000001.5\t0.01\tchr1:100\n"
+    b"NAcc\tENSRNOG00000000001.5\t0.000001\tchr1:200\n"
+    b"NAcc\tENSRNOG00000000002\t0.04\tchr1:300\n"
+)
+
+
+def test_a_table_with_p_values_only_stops_the_default_run(fetch_eqtl, monkeypatch):
+    monkeypatch.setattr(fetch_eqtl, "http_get", lambda url: RATGTEX_P_ONLY)
+    with pytest.raises(SystemExit) as err:
+        fetch_eqtl.from_ratgtex("NAcc", 0.05, None)
+    assert "no q-value column" in str(err.value) and "pval_beta" in str(err.value)
+    with pytest.raises(SystemExit) as err:
+        fetch_eqtl.from_ratgtex("NAcc", 0.05, None, statistic="qvalue")
+    assert "no q-value column" in str(err.value)
+
+
+def test_a_p_value_filter_needs_its_own_threshold_and_keeps_its_name(fetch_eqtl, monkeypatch):
+    monkeypatch.setattr(fetch_eqtl, "http_get", lambda url: RATGTEX_P_ONLY)
+    with pytest.raises(SystemExit) as err:
+        fetch_eqtl.from_ratgtex("NAcc", 0.05, None, statistic="pvalue")
+    assert "pvalue threshold" in str(err.value)
+    table, _ = fetch_eqtl.from_ratgtex("NAcc", 0.05, None, statistic="pvalue", pvalue=1e-5)
+    assert list(table.columns) == ["gene_id", "eqtl_pval", "eqtl_variant"]
+    assert list(table["gene_id"]) == ["ENSRNOG00000000001"]
+    assert table["eqtl_variant"].iloc[0] == "chr1:200"
+    assert table.attrs["record"] == {"statistic": "pvalue", "statistic_column": "pval_beta", "threshold": 1e-5}
+
+
+def test_no_filter_keeps_every_listed_gene_and_says_so(fetch_eqtl, monkeypatch):
+    monkeypatch.setattr(fetch_eqtl, "http_get", lambda url: RATGTEX_P_ONLY)
+    table, _ = fetch_eqtl.from_ratgtex("NAcc", 0.05, None, statistic="none")
+    assert sorted(table["gene_id"]) == ["ENSRNOG00000000001", "ENSRNOG00000000002"]
+    assert "eqtl_qval" not in table.columns and "eqtl_pval" in table.columns
+    assert table.attrs["record"]["statistic"] == "none"
+    assert table.attrs["record"]["threshold"] is None
+
+
+def test_the_gtex_service_is_not_filtered_on_a_nominal_p_value(fetch_eqtl, monkeypatch):
+    class Reply:
+        status_code = 200
+
+        def json(self):
+            return {"data": [{"gencodeId": "ENSG00000000001.4", "pValue": 1e-9, "variantId": "v1"}],
+                    "paging_info": {"numberOfPages": 1}}
+
+    import requests
+    monkeypatch.setattr(requests, "get", lambda *a, **k: Reply())
+    with pytest.raises(SystemExit) as err:
+        fetch_eqtl.from_gtex_api("Brain_Nucleus_accumbens_basal_ganglia", 0.05)
+    assert "pValue" in str(err.value)
+
+
+def test_a_file_without_a_statistic_is_a_gene_list(fetch_eqtl, tmp_path, monkeypatch):
+    src = tmp_path / "eqtl.tsv"
+    src.write_text("gene_id\n007\nENSMUSG00000000002\nENSMUSG00000000002\n")
+    out, prov = tmp_path / "axis.tsv", tmp_path / "axis.json"
+    monkeypatch.setattr("sys.argv", [
+        "fetch_eqtl.py", "--axis", "eQTL_mouse", "--source", "file", "--region", "NAc",
+        "--url", str(src), "--species", "Mus musculus",
+        "--out", str(out), "--provenance", str(prov),
+    ])
+    fetch_eqtl.main()
+    lines = out.read_text().splitlines()
+    assert lines[0].split("\t") == ["gene_id", "eQTL_mouse_variant"]
+    assert [line.split("\t")[0] for line in lines[1:]] == ["007", "ENSMUSG00000000002"]
+    record = json.loads(prov.read_text())
+    assert record["statistic"] == "none" and record["threshold"] is None and record["n_genes"] == 2
+
+
+def test_the_provenance_names_the_statistic_and_its_column(fetch_eqtl, tmp_path, monkeypatch):
+    src = tmp_path / "eqtl.tsv"
+    src.write_text("gene_id\teqtl_pval\nENSMUSG00000000001\t1e-8\nENSMUSG00000000002\t0.01\n")
+    out, prov = tmp_path / "axis.tsv", tmp_path / "axis.json"
+    monkeypatch.setattr("sys.argv", [
+        "fetch_eqtl.py", "--axis", "eQTL_mouse", "--source", "file", "--region", "NAc",
+        "--url", str(src), "--species", "Mus musculus", "--statistic", "pvalue", "--pvalue", "1e-5",
+        "--out", str(out), "--provenance", str(prov),
+    ])
+    fetch_eqtl.main()
+    record = json.loads(prov.read_text())
+    assert (record["statistic"], record["statistic_column"], record["threshold"]) == ("pvalue", "eqtl_pval", 1e-5)
+    assert out.read_text().splitlines()[0].split("\t") == ["gene_id", "eQTL_mouse_pval", "eQTL_mouse_variant"]
+    assert record["n_genes"] == 1

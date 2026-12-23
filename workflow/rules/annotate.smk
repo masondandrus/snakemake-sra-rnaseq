@@ -21,6 +21,7 @@ wildcard_constraints:
 rule axis_deseq2:
     input:
         src="results/{analysis}/deseq2/{contrast}.results.tsv",
+        helpers=script_lib("module_trait.R"),
     output:
         tsv="results/{analysis}/convergence/{contrast}.axis.{axis}.tsv",
         provenance="results/{analysis}/convergence/{contrast}.axis.{axis}.provenance.json",
@@ -48,6 +49,7 @@ rule axis_wgcna:
         eigengenes="results/{analysis}/wgcna/eigengenes.tsv",
         src_provenance="results/{analysis}/wgcna/provenance.json",
         dds="results/{analysis}/deseq2/dds.rds",
+        helpers=script_lib("module_trait.R"),
     output:
         tsv="results/{analysis}/convergence/{contrast}.axis.{axis}.tsv",
         provenance="results/{analysis}/convergence/{contrast}.axis.{axis}.provenance.json",
@@ -78,6 +80,7 @@ rule wgcna:
     Below wgcna.min_samples the rule writes empty tables and records why."""
     input:
         vst="results/{analysis}/deseq2/vst.rds",
+        helpers=script_lib("remove_terms.R"),
     output:
         modules="results/{analysis}/wgcna/modules.tsv",
         eigengenes="results/{analysis}/wgcna/eigengenes.tsv",
@@ -111,6 +114,9 @@ rule axis_eqtl:
     """Region-matched cis-eQTL genes. GTEx by default; RatGTEx covers the brain
     regions the addiction literature uses (NAcc, IL, PL, OFC, LHb, pVTA, RMTg,
     BLA) and is the right choice for rat work."""
+    input:
+        script=workflow.source_path("../scripts/fetch_eqtl.py"),
+        table=local_eqtl_table,
     output:
         tsv="resources/annotation/axis.{axis}.tsv",
         provenance="resources/annotation/axis.{axis}.provenance.json",
@@ -119,25 +125,29 @@ rule axis_eqtl:
     wildcard_constraints:
         axis=axis_constraint(axes_of_type("eqtl")),
     params:
-        script=workflow.source_path("../scripts/fetch_eqtl.py"),
         source=lambda w: AXIS_BY_NAME[w.axis].get("source", "gtex"),
         region=lambda w: AXIS_BY_NAME[w.axis]["region"],
         qval=lambda w: AXIS_BY_NAME[w.axis].get("qval", 0.05),
+        statistic=lambda w: cli_opt("--statistic", AXIS_BY_NAME[w.axis].get("statistic")),
+        pvalue=lambda w: cli_opt("--pvalue", AXIS_BY_NAME[w.axis].get("pvalue")),
         url=lambda w: cli_opt("--url", AXIS_BY_NAME[w.axis].get("url")),
         species=lambda w: cli_opt("--species", AXIS_BY_NAME[w.axis].get("species")),
     conda:
         "../envs/annotate.yaml"
     retries: 2
     shell:
-        "python {params.script:q} "
+        "python {input.script:q} "
         "--axis {wildcards.axis} --source {params.source} "
-        "--region {params.region:q} --qval {params.qval} {params.url} {params.species} "
+        "--region {params.region:q} --qval {params.qval} {params.statistic} {params.pvalue} "
+        "{params.url} {params.species} "
         "--out {output.tsv} --provenance {output.provenance} > {log} 2>&1"
 
 
 rule axis_gwas:
     """Genes mapped to trait-associated variants in the NHGRI-EBI GWAS Catalog.
     Proximity-based, not fine-mapped — see docs/convergence.md."""
+    input:
+        script=workflow.source_path("../scripts/fetch_gwas.py"),
     output:
         tsv="resources/annotation/axis.{axis}.tsv",
         provenance="resources/annotation/axis.{axis}.provenance.json",
@@ -146,7 +156,6 @@ rule axis_gwas:
     wildcard_constraints:
         axis=axis_constraint(axes_of_type("gwas")),
     params:
-        script=workflow.source_path("../scripts/fetch_gwas.py"),
         traits=lambda w: AXIS_BY_NAME[w.axis]["traits"],
         pvalue=lambda w: AXIS_BY_NAME[w.axis].get("pvalue", 5e-8),
         species=lambda w: cli_opt("--species", AXIS_BY_NAME[w.axis].get("species")),
@@ -154,7 +163,7 @@ rule axis_gwas:
         "../envs/annotate.yaml"
     retries: 2
     shell:
-        "python {params.script:q} "
+        "python {input.script:q} "
         "--axis {wildcards.axis} --traits {params.traits:q} "
         "--pvalue {params.pvalue} {params.species} "
         "--out {output.tsv} --provenance {output.provenance} > {log} 2>&1"
@@ -163,6 +172,9 @@ rule axis_gwas:
 rule axis_file:
     """Any gene list you supply: differential ATAC peaks, CUT&RUN targets, a
     druggable-genome list, cell-type markers, hits from a previous study."""
+    input:
+        script=workflow.source_path("../scripts/axis_from_file.py"),
+        table=lambda w: AXIS_BY_NAME[w.axis]["path"],
     output:
         tsv="resources/annotation/axis.{axis}.tsv",
         provenance="resources/annotation/axis.{axis}.provenance.json",
@@ -171,14 +183,12 @@ rule axis_file:
     wildcard_constraints:
         axis=axis_constraint(axes_of_type("file")),
     params:
-        script=workflow.source_path("../scripts/axis_from_file.py"),
-        path=lambda w: AXIS_BY_NAME[w.axis]["path"],
         species=lambda w: AXIS_BY_NAME[w.axis].get("species") or ANNOT["species"],
     conda:
         "../envs/annotate.yaml"
     shell:
-        "python {params.script:q} "
-        "--axis {wildcards.axis} --path {params.path:q} "
+        "python {input.script:q} "
+        "--axis {wildcards.axis} --path {input.table:q} "
         "--species {params.species:q} "
         "--out {output.tsv} --provenance {output.provenance} > {log} 2>&1"
 
@@ -201,8 +211,10 @@ rule convergence:
         ortholog_provenance=[
             ortholog_path(s, "provenance.json") for s in ortholog_targets()
         ],
+        helpers=script_lib("convergence_lib.R"),
     output:
         tsv="results/{analysis}/convergence/{contrast}.convergence.tsv",
+        matches="results/{analysis}/convergence/{contrast}.matches.tsv",
         overlap="results/{analysis}/convergence/{contrast}.overlap.tsv",
         plot=report("results/{analysis}/convergence/{contrast}.upset.png", category="Convergence"),
         provenance="results/{analysis}/convergence/{contrast}.provenance.json",
@@ -229,6 +241,7 @@ rule orthologs:
     resources/annotation with the service version."""
     input:
         tx2gene="resources/reference/tx2gene.tsv",
+        helpers=script_lib("ortholog_chunks.R"),
     output:
         tsv="resources/annotation/orthologs.{src}_to_{dst}.tsv",
         provenance="resources/annotation/orthologs.{src}_to_{dst}.provenance.json",

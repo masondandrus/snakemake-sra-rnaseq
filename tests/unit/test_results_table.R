@@ -63,6 +63,7 @@ test_that("the detection rule counts samples of the two groups only", {
   expect_equal(d$n_detected_denominator, c(0, 4, 0, 0))
   expect_equal(d$keep, c(FALSE, FALSE, FALSE, FALSE))
   expect_equal(d$reason, c("low_detection", "low_detection", "zero_in_one_group", "low_detection"))
+  expect_equal(d$zero_group, c("denominator", "numerator", "denominator", ""))
   expect_equal(d$detection_p[3], fisher.test(matrix(c(8, 0, 0, 8), 2))$p.value)
   expect_true(all(is.na(d$detection_p[-3])))
   both <- rbind(counts, in_both = c(rep(25, 8), rep(12, 8), rep(0, 8)))
@@ -201,4 +202,24 @@ test_that("the adjustment pools both tests and applies the baseMean cutoff", {
   both <- pooled_padj(wald, lrt, base_mean_cutoff = 5)
   expect_equal(names(both), c("w1", "w2", "w3", "l1"))
   expect_equal(unname(both), p.adjust(c(0.001, 0.02, 0.5, 0.0005), "BH"))
+})
+
+test_that("the group at zero gives the direction of a likelihood ratio gene", {
+  x <- make()
+  dropped <- data.frame(baseMean = c(30, 30, 30), log2FoldChange = c(NA, 0, 4), lfcSE = 2, stat = 11,
+                        pvalue = 1e-28, padj = 1e-24, row.names = c("down", "up", "unknown"))
+  lrt <- data.frame(lrt = 9, pvalue = c(0.0027, 0.0027, 0.0027), row.names = c("down", "up", "unknown"))
+  detection <- data.frame(n_detected_numerator = c(0, 8, 8), n_detected_denominator = c(8, 0, 0),
+                          reason = "zero_in_one_group", zero_group = c("numerator", "denominator", "denominator"),
+                          row.names = c("down", "up", "unknown"))
+  quantile <- qnorm(0.0027 / 2, lower.tail = FALSE)
+  out <- assemble_results(x$wald, x$final, x$sym, dropped = dropped, detection = detection, lrt = lrt)
+  expect_equal(out$stat[match(c("down", "up", "unknown"), out$gene_id)], c(-quantile, quantile, quantile))
+
+  # Without the detection table the Wald estimate gives the sign, and a gene
+  # with no estimate gets no statistic.
+  bare <- assemble_results(x$wald, x$final, x$sym, dropped = dropped, lrt = lrt)
+  expect_true(all(is.na(bare$stat[match(c("down", "up"), bare$gene_id)])))
+  expect_equal(bare$stat[bare$gene_id == "unknown"], quantile)
+  expect_equal(bare$pvalue[match(c("down", "up"), bare$gene_id)], c(0.0027, 0.0027))
 })

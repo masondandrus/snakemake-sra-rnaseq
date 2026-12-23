@@ -61,11 +61,16 @@ if (length(shuffle_file)) {
   shuffles <- read.delim(shuffle_file, stringsAsFactors = FALSE)
   row <- shuffles[shuffles$contrast == snakemake@wildcards[["contrast"]], ]
   cat("\n## Shuffled labels\n\n")
-  cat("The model was refitted", row$shuffles, "times with the labels of this contrast's two groups shuffled",
-      "among their samples. The real labels give", row$hits_real, "genes at padj <", alpha, "in this contrast.",
-      "Shuffled labels gave at least that many in", row$shuffles_with_at_least_real, "of", row$shuffles,
-      "refits (median", row$median_hits_shuffled, ", largest", paste0(row$max_hits_shuffled, ")."),
-      "The table holds every contrast of the analysis.\n\n")
+  if (row$shuffles > 0) {
+    cat("The model was refitted", row$shuffles, "times with the labels of this contrast's two groups shuffled",
+        "among their samples. The real labels give", row$hits_real, "genes at padj <", alpha, "in this contrast.",
+        "Shuffled labels gave at least that many in", row$shuffles_with_at_least_real, "of", row$shuffles,
+        "refits (median", row$median_hits_shuffled, ", largest", paste0(row$max_hits_shuffled, ")."),
+        "The table holds every contrast of the analysis.\n\n")
+  } else {
+    cat("**No shuffled refit of this contrast could be fitted, so the real count has no background to compare with.**",
+        "The table holds every contrast of the analysis.\n\n")
+  }
   print(knitr::kable(shuffles))
   cat("\n")
 }
@@ -204,9 +209,14 @@ whose apparent effect comes from a single sample are visible immediately here.
 
 ## Gene set enrichment
 
-Rank-based GSEA over every modeled gene that has a Wald statistic and a gene
-symbol, ranked by that statistic. The ranking includes genes without an
-adjusted p-value.
+Rank-based enrichment over the tested genes that have a statistic and a gene
+symbol, ranked by the `stat` column of the results table. For most genes that
+column holds the Wald statistic. For a gene with zero counts in one group it
+holds the normal quantile of the likelihood ratio p-value, negative when the
+numerator group is the one at zero. Genes left out of the test for low
+detection and genes flagged as count outliers are not ranked. Where several
+genes share a symbol, the one with the largest absolute statistic is ranked.
+The ranking includes genes without an adjusted p-value.
 
 ```{r gseaplot, fig.height=9}
 knitr::include_graphics(file.path(getwd(), snakemake@input[["gsea_plot"]]), rel_path = FALSE)

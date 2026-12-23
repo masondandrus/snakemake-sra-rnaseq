@@ -27,6 +27,7 @@ test_that("the summary compares shuffled counts with the real count", {
   expect_equal(s$contrast, c("x", "y"))
   expect_equal(s$hits_real, c(5, 0))
   expect_equal(s$shuffles, c(3, 3))
+  expect_equal(s$shuffles_failed, c(1, 1))
   expect_equal(s$shuffles_with_any_hit, c(2, 1))
   expect_equal(s$shuffles_with_at_least_real, c(1, 3))
   expect_equal(s$share_at_least_real, c(0.5, 1))
@@ -85,4 +86,17 @@ test_that("a gene at zero in one group gets a likelihood ratio test and joins th
   expect_equal(row$padj, padj[["gene1"]])
   expect_equal(out$padj_status[out$gene_id == "gene2"], "low_detection")
   expect_equal(nrow(out), nrow(dds))
+})
+
+test_that("a contrast with no fitted shuffle gets no share", {
+  table <- data.frame(
+    labels = c("real", "shuffle1", "shuffle2"),
+    contrast = "x",
+    hits = c(3, NA, NA)
+  )
+  s <- summarize_shuffles(table)
+  expect_equal(s$shuffles, 0)
+  expect_equal(s$shuffles_failed, 2)
+  expect_true(is.na(s$share_at_least_real))
+  expect_true(is.na(s$max_hits_shuffled))
 })

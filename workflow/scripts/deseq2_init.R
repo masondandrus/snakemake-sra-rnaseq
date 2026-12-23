@@ -17,7 +17,7 @@ source(file.path(snakemake@scriptdir, "lib", "column_types.R"))
 txi <- readRDS(snakemake@input[["txi"]])
 runs <- read.delim(snakemake@input[["samples"]], colClasses = "character")
 sheet <- collapse_sheet(runs)
-metrics <- collapse_metrics(read.delim(snakemake@input[["metrics"]], stringsAsFactors = FALSE), runs)
+metrics <- collapse_metrics(read_with_ids(snakemake@input[["metrics"]]), runs)
 dropped <- setdiff(names(runs), names(sheet))
 if (length(dropped)) {
   cat("columns left out because they differ between runs of one sample:", paste(dropped, collapse = ", "), "\n")
@@ -27,7 +27,7 @@ coldata <- sheet[match(colnames(txi$counts), sheet$sample), , drop = FALSE]
 stopifnot(!anyNA(coldata$sample))
 metric_columns <- setdiff(names(metrics)[vapply(metrics, is.numeric, logical(1))], names(coldata))
 coldata <- cbind(coldata, metrics[match(coldata$sample, metrics$sample), metric_columns, drop = FALSE])
-markers <- read.delim(snakemake@input[["markers"]], stringsAsFactors = FALSE)
+markers <- read_with_ids(snakemake@input[["markers"]])
 panel_columns <- setdiff(names(markers), c("sample", names(coldata)))
 coldata <- cbind(coldata, markers[match(coldata$sample, markers$sample), panel_columns, drop = FALSE])
 rownames(coldata) <- coldata$sample
