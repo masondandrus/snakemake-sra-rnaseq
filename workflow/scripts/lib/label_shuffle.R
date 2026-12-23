@@ -39,7 +39,8 @@ count_hits <- function(dds, name, contrast, min_count, fraction, alpha) {
 
 # One row per contrast: the real count, and how the shuffled counts compare
 # with it. A failed shuffle (NA hits) is left out. `share_at_least_real` counts
-# the real labels as one of the arrangements: (k + 1) / (n + 1).
+# the real labels as one of the arrangements: (k + 1) / (n + 1). The script
+# adds `arrangements`, the number of distinct ways to split the samples.
 summarize_shuffles <- function(table) {
   real <- table[table$labels == "real", ]
   shuffled <- table[table$labels != "real" & !is.na(table$hits), ]

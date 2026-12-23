@@ -11,26 +11,29 @@ suppressPackageStartupMessages({
   library(ggplot2)
 })
 source(file.path(snakemake@scriptdir, "lib", "pc_association.R"))
+source(file.path(snakemake@scriptdir, "lib", "collapse_runs.R"))
+source(file.path(snakemake@scriptdir, "lib", "column_types.R"))
 
 txi <- readRDS(snakemake@input[["txi"]])
-sheet <- read.delim(snakemake@input[["samples"]], stringsAsFactors = FALSE)
-metrics <- read.delim(snakemake@input[["metrics"]], stringsAsFactors = FALSE)
+runs <- read.delim(snakemake@input[["samples"]], colClasses = "character")
+sheet <- collapse_sheet(runs)
+metrics <- collapse_metrics(read.delim(snakemake@input[["metrics"]], stringsAsFactors = FALSE), runs)
+dropped <- setdiff(names(runs), names(sheet))
+if (length(dropped)) {
+  cat("columns left out because they differ between runs of one sample:", paste(dropped, collapse = ", "), "\n")
+}
 
 coldata <- sheet[match(colnames(txi$counts), sheet$sample), , drop = FALSE]
 stopifnot(!anyNA(coldata$sample))
 metric_columns <- setdiff(names(metrics)[vapply(metrics, is.numeric, logical(1))], names(coldata))
-coldata <- cbind(coldata, metrics[match(coldata$run, metrics$run), metric_columns, drop = FALSE])
+coldata <- cbind(coldata, metrics[match(coldata$sample, metrics$sample), metric_columns, drop = FALSE])
 markers <- read.delim(snakemake@input[["markers"]], stringsAsFactors = FALSE)
 panel_columns <- setdiff(names(markers), c("sample", names(coldata)))
 coldata <- cbind(coldata, markers[match(coldata$sample, markers$sample), panel_columns, drop = FALSE])
 rownames(coldata) <- coldata$sample
 
 categorical <- unique(c(unlist(snakemake@params[["factors"]]), snakemake@params[["subject"]]))
-for (column in names(coldata)) {
-  if (is.character(coldata[[column]]) || column %in% categorical) {
-    coldata[[column]] <- factor(coldata[[column]])
-  }
-}
+coldata <- set_column_types(coldata, categorical, as.character(unlist(snakemake@params[["continuous"]])))
 
 design <- as.formula(snakemake@params[["design"]])
 for (term in intersect(all.vars(design), names(coldata))) {

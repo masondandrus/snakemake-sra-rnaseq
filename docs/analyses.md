@@ -37,7 +37,7 @@ analyses:
 |---|---|
 | `subset` | Column and value, or column and list of values. Several columns narrow the subset together. |
 | `exclude` | Sample names to leave out. A name that the subset does not hold is an error. |
-| `design`, `min_count`, `min_samples`, `alpha`, `lfc_shrink`, `pca_group` | Override the `deseq2` block for this analysis. |
+| `design`, `min_count`, `min_samples`, `alpha`, `lfc_shrink`, `pca_group`, `contrast_detection`, `label_shuffles`, `numeric_columns` | Override the `deseq2` block for this analysis. An analysis that sets `numeric_columns` replaces the whole map. |
 | `contrasts` | Replaces the top-level `contrasts` for this analysis. `{}` makes the analysis descriptive. |
 | `allow_repeated_subjects` | Turns the subject check off for this analysis. |
 
@@ -60,7 +60,10 @@ when:
 - a subset or an exclusion leaves no samples, or names a sample that is absent;
 - a contrast's factor is not in the design, or no sample in the analysis has
   the numerator or the denominator;
-- one sample name occurs on more than one run (the workflow does not merge runs);
+- the runs of one sample have different `library_layout` values;
+- a design term, a contrast factor, a subset column, `pca_group` or
+  `subject_column` is a column whose value differs between the runs of one
+  sample (see [Samples with several runs](#samples-with-several-runs));
 - `subject_column` is set, the analysis has contrasts, a subject has more than
   one sample, and the design has no term for the subject column;
 - a design term is a sample-sheet column that holds only numbers, no contrast
@@ -86,7 +89,7 @@ The log of the model fit lists every design term with the reading it got.
 
 ## Library metrics
 
-`results/qc/library_metrics.tsv` has one row per library:
+`results/qc/library_metrics.tsv` has one row per run:
 
 | Column | Source |
 |---|---|
@@ -103,6 +106,76 @@ from genomic DNA. A low mapping rate with a low decoy fraction points to reads
 that are not from the reference at all.
 
 A design may name a numeric metric as a covariate.
+
+## Samples with several runs
+
+A sequencing center often splits one library over several lanes, and the
+Sequence Read Archive then holds several runs for one sample. The sample sheet
+has one row per run. Rows with the same `sample` name form one sample:
+
+```
+run         sample  group  library_layout  spots
+SRR0000001  BLA_m1  H24    PAIRED          21500000
+SRR0000002  BLA_m1  H24    PAIRED          19800000
+SRR0000003  BLA_m2  S24    PAIRED          40200000
+```
+
+The workflow downloads, trims and quantifies each run separately, so every
+path under `results/fastq/`, `results/qc/` and `results/salmon/` names a run.
+The `tximport` rule imports every run of an analysis with
+`countsFromAbundance = "lengthScaledTPM"` and then merges the runs of each
+sample (`workflow/scripts/lib/collapse_runs.R`):
+
+| Quantity | Value for a sample with several runs |
+|---|---|
+| Gene counts | The sum of the runs' counts. |
+| Transcripts per million (TPM) | The mean of the runs' values, weighted by each run's total count. |
+| Average transcript length | The mean of the runs' values, weighted by the gene's count in each run. A gene without counts in the sample takes the weights of the TPM row. |
+
+`gene_counts.tsv`, `gene_tpm.tsv`, `marker_scores.tsv`, the DESeq2 column
+data, the component screen, the co-expression network and the label shuffles
+hold one column or one row per sample. In the column data, `run` lists the
+runs of a sample, joined by `;`. DESeq2 reads the counts only; it does not use
+the length matrix of length-scaled counts.
+
+When every sample has one run, the merge functions return their input
+unchanged. In a sheet that mixes both kinds, a sample with one run keeps its
+imported values. tximport scales the counts before the merge, with each gene's
+mean length over all imported runs, so a sample with two runs enters that mean
+twice.
+
+`results/qc/library_metrics.tsv` keeps one row per run. The model and the
+component screen need one value per sample, so `deseq2_init` combines the rows
+of a sample with several runs:
+
+| Metric | Value for a sample with several runs |
+|---|---|
+| `read_pairs`, `mapped_fragments` | The sum over the runs. |
+| Every other numeric metric (rates, fractions, `insert_size_peak`) | The mean over the runs, weighted by `read_pairs`. |
+| `library_type`, `top_gene` | The value of the run with the most `read_pairs`. |
+
+A metric that one run lacks is missing for the sample. When one run lacks
+`read_pairs`, the sample has no averages and no text values.
+
+What the sample sheet may and may not hold:
+
+- A run appears once. A second row for the same run stops the workflow.
+- All runs of one sample have the same `library_layout`.
+- A column may differ between the runs of one sample, for example `spots` or
+  a lane number. Such a column describes runs. The workflow stops before any
+  job when a design, a contrast, a `subset`, `pca_group` or `subject_column`
+  names it, and the message names the column and a sample. The column data
+  and the component screen leave the column out, and the log of `deseq2_init`
+  lists it.
+- Every other column holds one value per sample and works as before.
+- `exclude` takes sample names and removes every run of a named sample.
+- The subject check counts samples per subject. Two runs of one sample count
+  as one sample.
+
+`geo_sample_sheet.py` gives the runs of one Gene Expression Omnibus sample the
+same sample name. `fetch_sra_metadata.py` (experimental) appends `_1`, `_2`
+and so on to a repeated sample name, so each run becomes its own sample; edit
+the names in its sheet to merge the runs.
 
 ## Component screen
 
@@ -183,9 +256,36 @@ p-value of 0.007 for it; with two continuous terms added, 7e-32.
 Such a gene gets a likelihood ratio test in place of the Wald test: the full
 design against the design without the coefficient of this contrast, with the
 dispersion of the full fit. For the gene above that test gives p = 0.037 under
-the design with the two continuous terms. The gene then joins the
-Benjamini-Hochberg adjustment of its contrast, with the same `baseMean` cutoff
-that DESeq2's independent filtering chose for the other genes.
+the design with the two continuous terms.
+
+The likelihood ratio test has a weakness of its own. The count model reads
+eight zeros in one group as strong evidence, and it cannot tell a gene that
+is off in that group from a gene that is expressed in scattered samples and
+happens to miss the group. When the analysis holds only the two groups of the
+contrast, no other group shows the model how scattered the gene is.
+In a simulation of 40 datasets with two groups of 8, in which 3,000 genes were
+switched on in each sample at random with no group effect, 18 genes had zero
+counts in one whole group, and the likelihood ratio test alone made all 18 of
+them hits at padj < 0.05 (`analysis/checks/zero_in_one_group_null_simulation.R`).
+
+The workflow therefore bounds the p-value of such a gene from below by the
+exact p-value of its detection counts: `pvalue` is the larger of the
+likelihood ratio p-value and `detection_p`, the two-sided Fisher exact
+p-value for detected against undetected samples in the two groups. The larger
+of two p-values is valid whenever one of them is. In the simulation above
+none of the 18 genes is a hit under this rule. The gene then joins the
+Benjamini-Hochberg adjustment of its contrast. DESeq2's independent filtering
+applies to it as to the other genes: it loses its adjusted p-value when its
+`baseMean` lies below the cutoff that DESeq2 chose, and DESeq2 chooses none
+when filtering would not add rejections.
+
+The bound has a cost. The exact p-value cannot be smaller than
+2 / choose(n1 + n2, n1): 0.00016 for 8 against 8, 0.1 for 3 against 3. With
+small groups a gene at zero in one group cannot reach the adjusted threshold,
+however large its counts in the other group are. A Y-linked gene in a
+contrast of the sexes with three animals per sex is such a gene. Its row
+shows `test = lrt`, the detection counts and both p-values, and the log of
+the contrast names it; read these genes one by one.
 
 In the results table such a gene has:
 
@@ -193,14 +293,21 @@ In the results table such a gene has:
 |---|---|
 | `test` | `lrt` (every other gene: `wald`) |
 | `zero_in_one_group` | `TRUE` |
-| `pvalue`, `padj` | from the likelihood ratio test and the joint adjustment |
-| `stat` | the square root of the likelihood ratio statistic, with the sign of the fold change |
+| `lrt_pvalue` | the likelihood ratio p-value |
+| `detection_p` | the two-sided Fisher exact p-value for the detection counts (0.007 for 6 of 8 against 0 of 8) |
+| `pvalue` | the larger of the two |
+| `padj` | from the joint adjustment |
+| `stat` | the normal quantile that corresponds to `pvalue`, with the sign of the fold change, so that the enrichment ranking has one scale |
 | `log2FoldChange`, `lfcSE` | empty: the estimate is not finite |
 | `log2FoldChange_unshrunk` | the fitted value, which is large and arbitrary |
-| `detection_p` | the two-sided Fisher exact p-value for the detection counts (0.007 for 6 of 8 against 0 of 8), not adjusted |
 
-A real on/off gene, such as a Y-linked gene in a contrast of the sexes, is
-therefore tested and can reach the adjusted threshold.
+The report lists such genes under the volcano plot, which cannot show them.
+
+Limits. The likelihood ratio test uses the raw counts; it does not use the
+counts that DESeq2 replaced as outliers. It needs a design with an intercept,
+and the workflow stops on a design with `0 +` or `- 1`. `contrast_detection:
+0` turns off the whole detection step, this test included: every gene then
+gets the Wald test.
 
 A filter that keeps a gene when one of the two groups has enough detected
 samples was considered and rejected, because it uses the group labels: among
@@ -283,6 +390,7 @@ those carry the Cook's distance flag, and the share of p-values below 0.05.
 | `shuffles_with_any_hit` | refits with at least one gene |
 | `shuffles_with_at_least_real` | refits with at least as many genes as the real labels |
 | `share_at_least_real` | (that number + 1) / (refits + 1) |
+| `arrangements` | the number of distinct ways to split the samples of the two groups |
 | `median_hits_shuffled`, `max_hits_shuffled` | the middle and the largest shuffled count |
 
 The HTML report of each contrast prints the summary.
@@ -304,6 +412,10 @@ Limits.
   residuals is not implemented.
 - Two groups of 8 samples allow 12,870 distinct arrangements; N refits sample
   them with replacement. Use 100 or more refits.
+- With small groups a shuffle often reproduces the real split or its mirror
+  image: 2 of the 20 arrangements for 3 against 3. The share then cannot fall
+  below about 2 / `arrangements`, however many refits run, and the rule says
+  little for such a study.
 - With N refits, the smallest share the summary can show is 1 in N + 1.
 - A shuffle that makes the design matrix rank-deficient is recorded with its
   error message and left out of the summary.

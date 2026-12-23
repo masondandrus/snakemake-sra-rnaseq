@@ -4,7 +4,8 @@
 rule deseq2_init:
     """Model fit, variance-stabilized counts, principal components and their
     association with sample-sheet columns and library metrics. An analysis
-    without contrasts gets size factors and the diagnostics, and no model fit."""
+    without contrasts gets size factors and the diagnostics, and no model fit.
+    Library metrics of a sample with several runs are combined per sample."""
     input:
         txi="results/{analysis}/counts/txi.rds",
         samples=config["samples"],
@@ -25,6 +26,7 @@ rule deseq2_init:
         pca_group=analysis_value("pca_group"),
         subject=analysis_value("subject"),
         factors=analysis_value("categorical"),
+        continuous=analysis_value("continuous"),
         fit=lambda w: bool(ANALYSES[w.analysis]["contrasts"]),
     conda:
         "../envs/deseq2.yaml"
@@ -87,9 +89,11 @@ rule label_shuffle:
 
 
 rule fgsea:
-    """Rank-based enrichment on every modeled gene with a Wald statistic."""
+    """Rank-based enrichment on every modeled gene with a Wald statistic.
+    The gene sets come from msigdbr, or from enrichment.gene_sets_file."""
     input:
         results="results/{analysis}/deseq2/{contrast}.results.tsv",
+        gene_sets=ENRICH.get("gene_sets_file") or [],
     output:
         tsv="results/{analysis}/enrichment/{contrast}.gsea.tsv",
         ranks="results/{analysis}/enrichment/{contrast}.ranks.tsv",

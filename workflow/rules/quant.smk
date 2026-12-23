@@ -132,7 +132,8 @@ rule tx2gene:
 
 
 rule tximport:
-    """Gene-level counts for the libraries of one analysis."""
+    """Gene-level counts for the samples of one analysis. The rule imports
+    every run and merges the runs of one sample into one column."""
     input:
         quants=lambda w: expand(
             "results/salmon/{run}/quant.sf", run=ANALYSES[w.analysis]["runs"]

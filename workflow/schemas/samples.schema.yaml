@@ -8,7 +8,7 @@ properties:
     type: string
     pattern: "^[SED]RR[0-9]+$"
   sample:
-    description: Sample name. It becomes a column name in count tables and part of file names.
+    description: Sample name. It becomes a column name in count tables and part of file names. Several runs may name one sample; the workflow merges their counts.
     type: string
     pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"
   library_layout:
