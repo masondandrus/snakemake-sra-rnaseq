@@ -1,0 +1,4 @@
+term	mean_numerator	mean_denominator	difference	splits	splits_at_least_as_large_same_direction	splits_at_least_as_large_either_direction	share_same_direction	share_either_direction
+choroid_plexus	0.756	-0.3014	1.0573	31824	1001	2345	0.0315	0.0737
+striatal_spiny_neuron	0.5069	0.7592	-0.2524	31824	7541	15058	0.237	0.4732
+kept_fraction	0.8839	0.8883	-0.0045	31824	12448	24954	0.3912	0.7841
