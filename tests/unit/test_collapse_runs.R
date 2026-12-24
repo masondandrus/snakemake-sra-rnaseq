@@ -162,3 +162,14 @@ test_that("a value that one run lacks is missing for the sample", {
   expect_equal(out$mapped_fragments[1], 260)
   expect_equal(out$top_gene[2:3], c("Ttr", "Actb"))
 })
+
+test_that("identifier columns are read as text", {
+  path <- tempfile(fileext = ".tsv")
+  writeLines(c("run\tsample\tkept_fraction", "SRR1\t01\t0.9", "SRR2\t1e3\t0.8", "SRR3\t7\t0.7"), path)
+  table <- read_with_ids(path)
+  expect_identical(table$sample, c("01", "1e3", "7"))
+  expect_true(is.numeric(table$kept_fraction))
+  plain <- tempfile(fileext = ".tsv")
+  writeLines(c("gene\tvalue", "a\t1"), plain)
+  expect_identical(read_with_ids(plain)$value, 1L)
+})

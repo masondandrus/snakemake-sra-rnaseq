@@ -297,7 +297,7 @@ In the results table such a gene has:
 | `detection_p` | the two-sided Fisher exact p-value for the detection counts (0.007 for 6 of 8 against 0 of 8) |
 | `pvalue` | the larger of the two |
 | `padj` | from the joint adjustment |
-| `stat` | the normal quantile that corresponds to `pvalue`, with the sign of the fold change, so that the enrichment ranking has one scale |
+| `stat` | the normal quantile that corresponds to `pvalue`, negative when the numerator group is the one at zero and positive when the denominator group is, so that the enrichment ranking has one scale |
 | `log2FoldChange`, `lfcSE` | empty: the estimate is not finite |
 | `log2FoldChange_unshrunk` | the fitted value, which is large and arbitrary |
 
@@ -387,9 +387,10 @@ those carry the Cook's distance flag, and the share of p-values below 0.05.
 |---|---|
 | `hits_real` | genes under the real labels |
 | `shuffles` | refits that could be fitted |
+| `shuffles_failed` | refits that could not be fitted |
 | `shuffles_with_any_hit` | refits with at least one gene |
 | `shuffles_with_at_least_real` | refits with at least as many genes as the real labels |
-| `share_at_least_real` | (that number + 1) / (refits + 1) |
+| `share_at_least_real` | (that number + 1) / (refits + 1); empty when no refit could be fitted |
 | `arrangements` | the number of distinct ways to split the samples of the two groups |
 | `median_hits_shuffled`, `max_hits_shuffled` | the middle and the largest shuffled count |
 

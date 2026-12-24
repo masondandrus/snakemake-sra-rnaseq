@@ -156,6 +156,7 @@ properties:
             source: {enum: [gtex, ratgtex, file]}
             region: {type: string}
             qval: {type: number, exclusiveMinimum: 0, maximum: 1}
+            statistic: {enum: [qvalue, pvalue, none]}
             url: {type: [string, "null"]}
             traits:
               type: array

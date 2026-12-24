@@ -9,6 +9,9 @@ Inputs, all in one folder (--tables):
 
 The authors called a gene differentially expressed at nominal p < 0.05 and a
 fold change beyond 30% (Browne et al. 2023, https://doi.org/10.1126/sciadv.adg8558).
+The comparison reads that rule as |log2 fold change| > log2(1.3). The table
+fold_rule_two_readings.tsv counts every deposited sheet under that reading and
+under the other one, a fold change above 1.3 or below 0.7.
 """
 
 import argparse
@@ -20,7 +23,9 @@ import openpyxl
 import pandas as pd
 
 CONTRASTS = {"H24_vs_S24": "H24vsS24", "SH_vs_SS": "SHvsSS", "HS_vs_SS": "HSvsSS", "HH_vs_SS": "HHvsSS"}
+ALL_REGIONS = ["BLA", "dStri", "NAc", "mPFC", "vHPC", "VTA"]
 FOLD = math.log2(1.3)
+FOLD_DOWN_LINEAR = math.log2(0.7)
 NUMERIC = ["baseMean", "log2FoldChange", "lfcSE", "stat", "pvalue", "padj"]
 
 
@@ -38,6 +43,41 @@ def read_authors(workbook, regions):
 
 def authors_deg(table):
     return table[(table["pvalue"] < 0.05) & (table["log2FoldChange"].abs() > FOLD)]
+
+
+def fold_rule_readings(tables):
+    """Genes that the authors' rule calls in every sheet, under two readings of
+    "FC +/- 30%". The readings agree on genes that go up and differ on genes
+    that go down."""
+    rows = []
+    for (region, contrast), table in tables.items():
+        nominal = table["pvalue"] < 0.05
+        change = table["log2FoldChange"]
+        symmetric = nominal & (change.abs() > FOLD)
+        linear = nominal & ((change > FOLD) | (change < FOLD_DOWN_LINEAR))
+        rows.append({
+            "region": region, "contrast": contrast, "genes": len(table),
+            "p_below_0.05": int(nominal.sum()),
+            "symmetric_log": int(symmetric.sum()),
+            "symmetric_log_up": int((symmetric & (change > 0)).sum()),
+            "symmetric_log_down": int((symmetric & (change < 0)).sum()),
+            "plus_minus_30_percent": int(linear.sum()),
+            "plus_minus_30_percent_down": int((linear & (change < 0)).sum()),
+            "padj_below_0.05": int((table["padj"] < 0.05).sum()),
+        })
+    return pd.DataFrame(rows)
+
+
+def stated_overlaps(tables):
+    """Two overlaps that the paper states for H24 against S24, recounted from
+    the sheets: genes up in both the amygdala and the ventral hippocampus, and
+    genes up in at least five of the six regions."""
+    up = {region: set(authors_deg(tables[(region, "H24_vs_S24")]).query("log2FoldChange > 0").index)
+          for region in ALL_REGIONS}
+    regions_per_gene = pd.Series([g for genes in up.values() for g in genes]).value_counts()
+    names = tables[("BLA", "H24_vs_S24")]["external_gene_name"]
+    five = sorted(names.get(g, g) for g in regions_per_gene.index[regions_per_gene >= 5])
+    return len(up["BLA"] & up["vHPC"]), five
 
 
 def compare(authors, mine, adjusted):
@@ -113,11 +153,16 @@ def main(argv=None):
     args.out.mkdir(parents=True, exist_ok=True)
     summary_path = args.out / "comparison_with_authors.tsv"
     marker_path = args.out / "choroid_plexus_in_authors_data.tsv"
-    for path in (summary_path, marker_path):
+    readings_path = args.out / "fold_rule_two_readings.tsv"
+    for path in (summary_path, marker_path, readings_path):
         if path.exists():
             raise SystemExit(f"{path} exists; choose another --out folder")
 
-    authors = read_authors(args.tables / "geo_suppl/GSE228031_DEGlists.xlsx", args.regions)
+    every_sheet = read_authors(args.tables / "geo_suppl/GSE228031_DEGlists.xlsx", ALL_REGIONS)
+    readings = fold_rule_readings(every_sheet)
+    readings.to_csv(readings_path, sep="\t", index=False)
+    shared_up, up_in_five = stated_overlaps(every_sheet)
+    authors = {key: table for key, table in every_sheet.items() if key[0] in args.regions}
     rows = []
     for (region, contrast), table in authors.items():
         mine = pd.read_csv(args.tables / f"{region}_{contrast}.results.tsv.gz", sep="\t").set_index("gene_id")
@@ -138,6 +183,10 @@ def main(argv=None):
     pd.DataFrame(checks).to_csv(marker_path, sep="\t", index=False)
     print(summary.to_string(index=False))
     print(pd.DataFrame(checks).T.to_string())
+    print(readings.to_string(index=False))
+    print(f"up in both the amygdala and the ventral hippocampus at 24 hours: {shared_up} (the paper states 72)")
+    print(f"up in at least five of six regions at 24 hours: {', '.join(up_in_five)} "
+          "(the paper states Hbb-bt, Hba-a1, Depp1 and Alas2)")
 
 
 if __name__ == "__main__":
