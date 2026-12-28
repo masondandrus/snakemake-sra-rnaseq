@@ -96,14 +96,16 @@ The log of the model fit lists every design term with the reading it got.
 | `read_pairs` | fastp, before trimming (reads for a single-end library) |
 | `kept_fraction`, `q30_rate`, `duplication_rate`, `insert_size_peak`, `adapter_trimmed_fraction` | fastp |
 | `mapping_rate`, `mapped_fragments`, `library_type` | salmon |
-| `decoy_fraction` | salmon: fragments that aligned best to the genome decoy, as a share of fragments processed |
+| `decoy_fraction` | salmon: fragments that share a k-mer with a transcript and aligned better to the genome decoy, as a share of fragments processed |
 | `filtered_fraction` | salmon: fragments whose alignments all scored below the threshold |
 | `rrna_fraction`, `mito_fraction` | share of assigned reads in ribosomal RNA transcripts and in mitochondrial genes |
 | `top_gene`, `top_gene_fraction` | the gene with the most assigned reads, and its share |
 
 A low mapping rate with a high decoy fraction points to reads from introns or
-from genomic DNA. A low mapping rate with a low decoy fraction points to reads
-that are not from the reference at all.
+from genomic DNA. A low decoy fraction does not rule them out: salmon counts a
+fragment without any k-mer from a transcript as unmapped and not as a decoy
+fragment, even when the genome holds its sequence. Reads from the inside of an
+intron and reads from another species therefore look alike in this table.
 
 A design may name a numeric metric as a covariate.
 
