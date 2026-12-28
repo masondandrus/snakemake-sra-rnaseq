@@ -1,0 +1,62 @@
+# Configuration of the simulated study, tests/integration/test_sim_study.py.
+# generate.py --workdir copies it to config/config.yaml of a working directory.
+# sim_null/config.yaml holds the same settings.
+samples: "config/samples.tsv"
+
+sra:
+  max_size: "1g"
+
+reference:
+  transcriptome_url: "https://example.org/unused.fa.gz"
+  genome_url: "https://example.org/unused.fa.gz"
+
+fastp:
+  extra: ""
+
+salmon:
+  kmer: 31
+  libtype: "A"
+  extra: ""
+
+deseq2:
+  design: "~ sex + score_group + treatment"
+  min_count: 10
+  min_samples: 6
+  alpha: 0.05
+  lfc_shrink: "none"
+  pca_group: "treatment"
+
+analyses:
+  main: {}
+  adjusted:
+    design: "~ sex + score_group + choroid_plexus + treatment"
+
+contrasts:
+  treated_vs_control: ["treatment", "treated", "control"]
+  high_vs_low: ["score_group", "high", "low"]
+  F_vs_M: ["sex", "F", "M"]
+
+marker_panels:
+  choroid_plexus: ["Ttr", "Folr1", "Prlr", "Kl", "Clic6", "Kcnj13", "Enpp2", "Slc4a5", "Otx2"]
+  blood: ["Hba-a1", "Hbb-bs", "Alas2"]
+
+enrichment:
+  species: "Mus musculus"
+  min_size: 15
+  max_size: 500
+  gene_sets_file: "config/gene_sets.tsv"
+
+annotation:
+  enabled: true
+  species: "Mus musculus"
+  orthologs: false
+  require: []
+  axes:
+    - {name: DEG, type: deseq2, alpha: 0.05}
+    - {name: HUB, type: wgcna}
+  wgcna:
+    min_samples: 15
+    n_top_genes: 5000
+    min_module_size: 20
+    kme_threshold: 0.7
+    power: "auto"

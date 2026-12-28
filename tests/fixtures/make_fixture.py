@@ -68,46 +68,21 @@ def simulate(n_per_group: int, seed: int):
     return counts, treated, sex
 
 
-def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict):
-    counts, treated, sex = simulate(n_per_group, seed)
-    n = counts.shape[1]
-    split = set(range(1, n, 3)) if extra_config.get("split_runs") else set()
-    split_rng = np.random.default_rng(seed + 1000)
-    libraries = []
-    for i in range(n):
-        if i in split:
-            first = split_rng.binomial(counts[:, i], 0.6)
-            libraries += [(f"SRR90000{i:02d}", i, first), (f"SRR90001{i:02d}", i, counts[:, i] - first)]
-        else:
-            libraries.append((f"SRR90000{i:02d}", i, counts[:, i]))
-    runs = [run for run, _, _ in libraries]
-    of = [i for _, i, _ in libraries]
-    samples = pd.DataFrame(
-        {
-            "run": runs,
-            "sample": [f"{'trt' if treated[i] else 'ctl'}_{i:02d}" for i in of],
-            "condition": ["treated" if treated[i] else "control" for i in of],
-            "sex": ["F" if sex[i] else "M" for i in of],
-            "library_layout": "SINGLE",
-        }
-    )
-    if split:
-        samples["spots"] = [int(int(reads.sum() / 0.8) / 0.9) for _, _, reads in libraries]
-    (workdir / "config").mkdir(parents=True, exist_ok=True)
-    samples.to_csv(workdir / "config" / "samples.tsv", sep="\t", index=False)
+def write_quantification(workdir: pathlib.Path, libraries, genes, symbols, biotypes):
+    """Write the reference tables and one salmon and fastp result per run.
 
-    genes = [f"ENSMUSG{g:011d}" for g in range(N_GENES)]
-    tx = [f"ENSMUST{g:011d}" for g in range(N_GENES)]
+    libraries holds one (run, sample index, reads per gene) per run. Every
+    gene has one transcript, whose identifier is the gene's with T for G.
+    """
+    tx = [gene.replace("ENSMUSG", "ENSMUST") for gene in genes]
     ref = workdir / "resources" / "reference"
     ref.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(
-        {"tx_id": tx, "gene_id": genes, "gene_symbol": [f"Gene{g}" for g in range(N_GENES)]}
-    ).to_csv(ref / "tx2gene.tsv", sep="\t", index=False)
+    pd.DataFrame({"tx_id": tx, "gene_id": genes, "gene_symbol": symbols}).to_csv(
+        ref / "tx2gene.tsv", sep="\t", index=False)
 
     with gzip.open(ref / "transcriptome.fa.gz", "wt") as fh:
-        for g in range(N_GENES):
-            biotype = "rRNA" if g == 271 else "protein_coding"
-            fh.write(f">{tx[g]}.1|{genes[g]}.1|-|-|Gene{g}-201|Gene{g}|1500|{biotype}|\nACGT\n")
+        for t, gene, symbol, biotype in zip(tx, genes, symbols, biotypes):
+            fh.write(f">{t}.1|{gene}.1|-|-|{symbol}-201|{symbol}|1500|{biotype}|\nACGT\n")
 
     fastp_dir = workdir / "results" / "qc" / "fastp"
     fastp_dir.mkdir(parents=True, exist_ok=True)
@@ -137,6 +112,39 @@ def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict
             {"summary": {"before_filtering": {"total_reads": int(total / 0.9), "q30_rate": 0.9},
                          "after_filtering": {"total_reads": total}},
              "duplication": {"rate": 0.2 + 0.01 * (j % 5)}}))
+
+
+def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict):
+    counts, treated, sex = simulate(n_per_group, seed)
+    n = counts.shape[1]
+    split = set(range(1, n, 3)) if extra_config.get("split_runs") else set()
+    split_rng = np.random.default_rng(seed + 1000)
+    libraries = []
+    for i in range(n):
+        if i in split:
+            first = split_rng.binomial(counts[:, i], 0.6)
+            libraries += [(f"SRR90000{i:02d}", i, first), (f"SRR90001{i:02d}", i, counts[:, i] - first)]
+        else:
+            libraries.append((f"SRR90000{i:02d}", i, counts[:, i]))
+    runs = [run for run, _, _ in libraries]
+    of = [i for _, i, _ in libraries]
+    samples = pd.DataFrame(
+        {
+            "run": runs,
+            "sample": [f"{'trt' if treated[i] else 'ctl'}_{i:02d}" for i in of],
+            "condition": ["treated" if treated[i] else "control" for i in of],
+            "sex": ["F" if sex[i] else "M" for i in of],
+            "library_layout": "SINGLE",
+        }
+    )
+    if split:
+        samples["spots"] = [int(int(reads.sum() / 0.8) / 0.9) for _, _, reads in libraries]
+    (workdir / "config").mkdir(parents=True, exist_ok=True)
+    samples.to_csv(workdir / "config" / "samples.tsv", sep="\t", index=False)
+
+    genes = [f"ENSMUSG{g:011d}" for g in range(N_GENES)]
+    biotypes = ["rRNA" if g == 271 else "protein_coding" for g in range(N_GENES)]
+    write_quantification(workdir, libraries, genes, [f"Gene{g}" for g in range(N_GENES)], biotypes)
 
     config = {
         "samples": "config/samples.tsv",
