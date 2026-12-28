@@ -125,8 +125,14 @@ annotation:
       source: gtex              # gtex | ratgtex | file
       region: "Brain_Nucleus_accumbens_basal_ganglia"
       species: "Homo sapiens"
-      qval: 0.05
+      qval: 0.05                # threshold for the table's q-value column
       # url: null               # bulk file, or override the API path
+      #
+      # A table that holds p-values and no q-value stops the run: a p-value is
+      # not filtered at the q-value threshold. Then choose one:
+      #   statistic: pvalue     # filter on the p-value column ...
+      #   pvalue: 1.0e-5        # ... at this threshold
+      #   statistic: none       # or take every gene that the table lists
       #
       # For rat work use RatGTEx, whose regions match the addiction
       # literature. Regions: NAcc IL PL OFC LHb pVTA RMTg BLA IC Brain

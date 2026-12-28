@@ -41,3 +41,26 @@ overlap_test <- function(ref_state, axis_state) {
   }
   out
 }
+
+# Rows of an axis table that reach each gene.
+#
+# bridge: data frame gene_id, key; several rows per gene when the gene has
+#         several identifiers in the axis's species
+# tab:    the axis table with its key column; one row per key is used, the
+#         first in the table
+# Returns one row per gene and matched identifier with the axis's columns and
+# `match_rank`. Rank 1 is the gene's identifier that comes first in the axis
+# table. The axis scripts sort their tables by strength, so rank 1 is the
+# strongest row where the axis has a statistic, and the order of the supplied
+# file otherwise.
+axis_matches <- function(bridge, tab, meta_cols = character()) {
+  tab <- tab[!is.na(tab$key) & tab$key != "" & !duplicated(tab$key), c("key", meta_cols), drop = FALSE]
+  tab$position <- seq_len(nrow(tab))
+  bridge <- unique(bridge[!is.na(bridge$key) & bridge$key != "", c("gene_id", "key"), drop = FALSE])
+  rows <- merge(bridge, tab, by = "key")
+  rows <- rows[order(rows$gene_id, rows$position), , drop = FALSE]
+  rows$match_rank <- stats::ave(rows$position, rows$gene_id, FUN = seq_along)
+  rows$position <- NULL
+  rownames(rows) <- NULL
+  rows[, c("gene_id", "key", "match_rank", meta_cols), drop = FALSE]
+}

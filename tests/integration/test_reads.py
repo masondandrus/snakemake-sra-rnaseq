@@ -152,6 +152,9 @@ def test_the_transcript_to_gene_map_covers_the_transcriptome(run, truth):
 
 
 def test_trimming_keeps_the_reads_and_salmon_maps_them(run):
+    """Four percent of the fragments come from spacer that only the genome holds.
+    salmon leaves them unmapped. It counts a decoy fragment only when the fragment
+    also shares a k-mer with a transcript, and the spacer shares none."""
     workdir, _jobs = run
     sheet = table(workdir, "config/samples.tsv").set_index("run")
     metrics = table(workdir, "results/qc/library_metrics.tsv").set_index("run")
@@ -160,8 +163,8 @@ def test_trimming_keeps_the_reads_and_salmon_maps_them(run):
         name = f"{run_id}_1.fastq.gz" if layout == "PAIRED" else f"{run_id}.fastq.gz"
         assert metrics.loc[run_id, "read_pairs"] == records(DATA / "fastq" / name)
     assert (metrics["kept_fraction"] > 0.95).all()
-    assert (metrics["mapping_rate"] > 0.85).all()
-    assert metrics["decoy_fraction"].between(0.01, 0.08).all()
+    assert (1 - metrics["mapping_rate"]).between(0.01, 0.08).all()
+    assert metrics["decoy_fraction"].between(0, 0.01).all()
     assert (metrics["rrna_fraction"] > 0).all() and (metrics["mito_fraction"] > 0).all()
 
 

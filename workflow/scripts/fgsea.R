@@ -4,8 +4,10 @@
 # design the padj < 0.05 set is often too short for ORA to say anything, while
 # the ranked statistic still carries coordinated signal across a pathway.
 #
-# The ranking metric is the Wald statistic from the unshrunken test. Every
-# modeled gene with a statistic and a symbol is ranked, whether or not it has
+# The ranking metric is the stat column of the results table: the Wald
+# statistic from the unshrunken test, or, for a gene at zero counts in one
+# group, the signed normal quantile of its likelihood ratio p-value. Every
+# tested gene with a statistic and a symbol is ranked, whether or not it has
 # an adjusted p-value. lib/ranking.R counts the genes left out, by reason, and
 # the ranked list is written next to the result.
 #

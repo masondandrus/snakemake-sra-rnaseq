@@ -103,6 +103,14 @@ fails, the job fails and the run stops. A gene with several orthologs is
 positive on an axis when any of them is on the axis, and the provenance file
 counts such genes.
 
+A gene with several orthologs can reach one axis through more than one of
+them, and each ortholog has its own row in the axis table. The convergence
+table shows the columns of one row: the ortholog that comes first in the axis
+table, which is the strongest row for an `eqtl` or `gwas` axis, because those
+tables are sorted by their statistic. The column `{axis}_n_matches` counts the
+gene's rows on the axis, and `{contrast}.matches.tsv` lists every one of them
+with its `match_rank`.
+
 With `annotation.orthologs: false`, no table is fetched, and every gene is
 `not_evaluable` on an axis of another species.
 
@@ -201,6 +209,26 @@ annotation:
 ```bash
 snakemake --use-conda --cores 8
 ```
+
+### Which statistic an `eqtl` axis filters on
+
+An `eqtl` axis keeps the genes whose q-value is at or below `qval` (default
+0.05). The step reads the q-value from the table's own q-value column and
+writes it as `<axis>_qval`.
+
+Some tables hold p-values and no q-value. The step does not filter a p-value
+at the q-value threshold, because the two numbers answer different questions.
+It stops and names the columns it found. The axis entry then says what to do:
+
+| Setting | Effect |
+|---|---|
+| `statistic: pvalue` with `pvalue: <threshold>` | keeps the genes whose p-value is at or below the threshold and writes the column as `<axis>_pval` |
+| `statistic: none` | keeps every gene that the table lists, for a table that already holds only the eQTLs its authors called significant |
+
+A table supplied with `source: file` may hold `eqtl_qval` or `eqtl_pval`. A
+table with neither is taken as a list of genes. The provenance file records
+the statistic, the column it came from and the threshold, so a reader can tell
+a q-value filter from a p-value filter from no filter.
 
 Fetched resources are cached under `resources/annotation/` with a provenance
 JSON recording the source URL, retrieval date, thresholds, and row counts.

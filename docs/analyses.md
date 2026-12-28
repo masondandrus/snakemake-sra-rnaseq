@@ -96,14 +96,16 @@ The log of the model fit lists every design term with the reading it got.
 | `read_pairs` | fastp, before trimming (reads for a single-end library) |
 | `kept_fraction`, `q30_rate`, `duplication_rate`, `insert_size_peak`, `adapter_trimmed_fraction` | fastp |
 | `mapping_rate`, `mapped_fragments`, `library_type` | salmon |
-| `decoy_fraction` | salmon: fragments that aligned best to the genome decoy, as a share of fragments processed |
+| `decoy_fraction` | salmon: fragments that share a k-mer with a transcript and aligned better to the genome decoy, as a share of fragments processed |
 | `filtered_fraction` | salmon: fragments whose alignments all scored below the threshold |
 | `rrna_fraction`, `mito_fraction` | share of assigned reads in ribosomal RNA transcripts and in mitochondrial genes |
 | `top_gene`, `top_gene_fraction` | the gene with the most assigned reads, and its share |
 
 A low mapping rate with a high decoy fraction points to reads from introns or
-from genomic DNA. A low mapping rate with a low decoy fraction points to reads
-that are not from the reference at all.
+from genomic DNA. A low decoy fraction does not rule them out: salmon counts a
+fragment without any k-mer from a transcript as unmapped and not as a decoy
+fragment, even when the genome holds its sequence. Reads from the inside of an
+intron and reads from another species therefore look alike in this table.
 
 A design may name a numeric metric as a covariate.
 
@@ -297,7 +299,7 @@ In the results table such a gene has:
 | `detection_p` | the two-sided Fisher exact p-value for the detection counts (0.007 for 6 of 8 against 0 of 8) |
 | `pvalue` | the larger of the two |
 | `padj` | from the joint adjustment |
-| `stat` | the normal quantile that corresponds to `pvalue`, with the sign of the fold change, so that the enrichment ranking has one scale |
+| `stat` | the normal quantile that corresponds to `pvalue`, negative when the numerator group is the one at zero and positive when the denominator group is, so that the enrichment ranking has one scale |
 | `log2FoldChange`, `lfcSE` | empty: the estimate is not finite |
 | `log2FoldChange_unshrunk` | the fitted value, which is large and arbitrary |
 
@@ -387,9 +389,10 @@ those carry the Cook's distance flag, and the share of p-values below 0.05.
 |---|---|
 | `hits_real` | genes under the real labels |
 | `shuffles` | refits that could be fitted |
+| `shuffles_failed` | refits that could not be fitted |
 | `shuffles_with_any_hit` | refits with at least one gene |
 | `shuffles_with_at_least_real` | refits with at least as many genes as the real labels |
-| `share_at_least_real` | (that number + 1) / (refits + 1) |
+| `share_at_least_real` | (that number + 1) / (refits + 1); empty when no refit could be fitted |
 | `arrangements` | the number of distinct ways to split the samples of the two groups |
 | `median_hits_shuffled`, `max_hits_shuffled` | the middle and the largest shuffled count |
 

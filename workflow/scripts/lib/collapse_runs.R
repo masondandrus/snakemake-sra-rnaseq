@@ -2,6 +2,15 @@
 # library metrics. Each function returns its input unchanged when every sample
 # has one run.
 
+# Read a table with its identifier columns as text. A sample named 01 or 1e3
+# would otherwise be read as a number and no longer match its own name.
+read_with_ids <- function(path, ids = c("run", "sample")) {
+  header <- names(utils::read.delim(path, nrows = 0, check.names = FALSE))
+  found <- intersect(ids, header)
+  classes <- if (length(found)) stats::setNames(rep("character", length(found)), found) else NA
+  utils::read.delim(path, stringsAsFactors = FALSE, colClasses = classes)
+}
+
 # txi: tximport list with gene x run matrices; samples: sample name per run.
 # Counts are summed. Abundance is the mean weighted by each run's total count.
 # Length is the mean weighted by the gene's count in each run; a gene without

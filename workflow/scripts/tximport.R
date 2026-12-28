@@ -17,7 +17,7 @@ suppressPackageStartupMessages({
 })
 source(file.path(snakemake@scriptdir, "lib", "collapse_runs.R"))
 
-samples <- read.delim(snakemake@input[["samples"]], stringsAsFactors = FALSE)
+samples <- read.delim(snakemake@input[["samples"]], colClasses = "character")
 runs <- unlist(snakemake@params[["runs"]])
 stopifnot(all(runs %in% samples$run))
 samples <- samples[match(runs, samples$run), , drop = FALSE]

@@ -38,19 +38,27 @@ count_hits <- function(dds, name, contrast, min_count, fraction, alpha) {
 }
 
 # One row per contrast: the real count, and how the shuffled counts compare
-# with it. A failed shuffle (NA hits) is left out. `share_at_least_real` counts
-# the real labels as one of the arrangements: (k + 1) / (n + 1). The script
-# adds `arrangements`, the number of distinct ways to split the samples.
+# with it. A failed shuffle (NA hits) is left out and counted in
+# `shuffles_failed`. `share_at_least_real` counts the real labels as one of
+# the arrangements: (k + 1) / (n + 1). With no fitted shuffle the share is NA,
+# because one arrangement alone says nothing. The script adds `arrangements`,
+# the number of distinct ways to split the samples.
 summarize_shuffles <- function(table) {
   real <- table[table$labels == "real", ]
-  shuffled <- table[table$labels != "real" & !is.na(table$hits), ]
+  shuffled <- table[table$labels != "real", ]
   rows <- lapply(real$contrast, function(name) {
     real_hits <- real$hits[real$contrast == name]
-    counts <- shuffled$hits[shuffled$contrast == name]
+    requested <- shuffled$hits[shuffled$contrast == name]
+    counts <- requested[!is.na(requested)]
     data.frame(contrast = name, hits_real = real_hits, shuffles = length(counts),
+               shuffles_failed = sum(is.na(requested)),
                shuffles_with_any_hit = sum(counts > 0),
                shuffles_with_at_least_real = sum(counts >= real_hits),
-               share_at_least_real = round((sum(counts >= real_hits) + 1) / (length(counts) + 1), 4),
+               share_at_least_real = if (length(counts)) {
+                 round((sum(counts >= real_hits) + 1) / (length(counts) + 1), 4)
+               } else {
+                 NA_real_
+               },
                median_hits_shuffled = if (length(counts)) median(counts) else NA_real_,
                max_hits_shuffled = if (length(counts)) max(counts) else NA_real_,
                stringsAsFactors = FALSE)
