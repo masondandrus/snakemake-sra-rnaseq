@@ -100,6 +100,8 @@ share). [docs/analyses.md](docs/analyses.md) has the details.
 
 **prefetch before fasterq-dump.** Streaming `fasterq-dump` directly against NCBI is the usual cause of silently truncated FASTQ files on large studies. `prefetch` is resumable, and the rule carries `retries: 3`.
 
+**Reference downloads resume.** The two GENCODE files come over one long `curl` transfer each. When a transfer breaks off or stalls, the rule continues from the bytes that arrived, up to 20 times, and tests the finished file with `gzip -t`. A test runs the rule against a local server that cuts every transfer.
+
 **Layout-aware rule pairs rather than a checkpoint.** Paired- and single-end runs are handled by separate rules with distinct output patterns, so the DAG resolves statically from the sample sheet. Mixed-layout studies work without special handling.
 
 **Intermediate FASTQs are `temp()`.** Raw and trimmed reads are deleted once consumed. A 40-sample study stays in the tens of GB rather than hundreds.
