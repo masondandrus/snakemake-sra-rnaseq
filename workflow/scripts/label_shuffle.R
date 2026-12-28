@@ -46,6 +46,11 @@ table <- rbind(real, do.call(rbind, shuffled))
 write.table(table, snakemake@output[["tsv"]], sep = "\t", quote = FALSE, row.names = FALSE)
 
 summary <- summarize_shuffles(table)
+summary$arrangements <- vapply(summary$contrast, function(name) {
+  contrast <- unlist(contrasts[[name]])
+  sizes <- table(as.character(coldata[[contrast[1]]]))[contrast[2:3]]
+  choose(sum(sizes), sizes[[1]])
+}, numeric(1))
 write.table(summary, snakemake@output[["summary"]], sep = "\t", quote = FALSE, row.names = FALSE)
 cat("refits that failed:", sum(is.na(table$hits)), "\n")
 print(summary, row.names = FALSE)

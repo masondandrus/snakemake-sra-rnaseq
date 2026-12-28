@@ -84,10 +84,15 @@ if (length(panel)) {
 }
 collapsed <- significant & df$test == "wald" & !is.na(df$log2FoldChange) &
   abs(df$log2FoldChange) < 0.1 * abs(df$log2FoldChange_unshrunk)
+shown <- ifelse(df$gene_symbol == "", df$gene_id, df$gene_symbol)
 cat("of these, genes whose shrunken fold change is under a tenth of the unshrunken one:", sum(collapsed),
-    if (any(collapsed)) paste0("(", paste(df$gene_symbol[collapsed], collapse = ", "), ")") else "", "\n")
+    if (any(collapsed)) paste0("(", paste(shown[collapsed], collapse = ", "), ")") else "", "\n")
+by_lrt <- significant & df$test == "lrt"
+cat("of these, genes at zero in one group, which have no finite fold change:", sum(by_lrt),
+    if (any(by_lrt)) paste0("(", paste(shown[by_lrt], collapse = ", "), ")") else "", "\n")
 
 png(snakemake@output[["ma"]], width = 1400, height = 1000, res = 200)
+final$padj <- df$padj[match(rownames(final), df$gene_id)]
 plotMA(final, alpha = alpha, main = paste(contrast[2], "vs", contrast[3]))
 dev.off()
 

@@ -63,6 +63,27 @@ def run(workdir, fixture_args, contrasts, targets=None, cores=2):
     assert done.returncode == 0, (done.stdout[-3000:] + done.stderr[-6000:] + failed_logs(workdir))
 
 
+def planned(workdir, contrasts):
+    """What a new invocation would run in a finished working folder."""
+    targets = [f"results/main/convergence/{c}.convergence.tsv" for c in contrasts]
+    done = subprocess.run(
+        [sys.executable, "-m", "snakemake", "-n", "-s", str(REPO / "workflow/Snakefile"),
+         "--directory", str(workdir), "--cores", "1", *CONDA_ARGS,
+         "--allowed-rules", *RULES, "--", *targets],
+        capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+    return done.stdout + done.stderr
+
+
+def job_counts(plan):
+    """Rule name and number of jobs from the table of a dry run."""
+    table = re.search(r"^job +count\n-+ +-+\n((?:\S+ +\d+\n)+)", plan, re.M)
+    assert table, plan[-2000:]
+    counts = {name: int(n) for name, n in (line.split() for line in table.group(1).splitlines())}
+    counts.pop("total", None)
+    return counts
+
+
 def modeled_genes(workdir, analysis="main"):
     log = (workdir / f"logs/{analysis}/deseq2/init.log").read_text()
     return int(re.search(r"genes after filtering: (\d+)", log).group(1))
@@ -192,6 +213,21 @@ def test_a_gene_is_positive_through_its_second_ortholog(large):
     row = table.loc["ENSMUSG00000000005"]
     assert row["KNOWN_state"] == "positive"
     assert bool(row["KNOWN_via_ortholog"])
+    assert row["KNOWN_n_matches"] == 1
+
+
+def test_every_reported_hit_has_its_row_in_the_matches_table(large):
+    table = convergence(large)
+    matches = convergence(large, kind="matches.tsv")
+    first = matches[matches["match_rank"] == 1]
+    for axis in ["DEG", "HUB", "KNOWN", "TENTH"]:
+        positive = set(table.loc[table[axis], "gene_id"])
+        assert positive == set(first.loc[first["axis"] == axis, "gene_id"])
+        assert (table.loc[table[axis], f"{axis}_n_matches"] >= 1).all()
+        assert (table.loc[~table[axis], f"{axis}_n_matches"] == 0).all()
+    assert set(matches["gene_id"]) <= set(table["gene_id"])
+    known = matches[(matches["axis"] == "KNOWN") & (matches["gene_id"] == "ENSMUSG00000000005")]
+    assert list(known["key"]) == ["ENSG90000000005"]
 
 
 def test_axis_states_and_counts_in_the_table(large, small):
@@ -277,6 +313,8 @@ def test_a_gene_at_zero_in_one_group_gets_a_likelihood_ratio_test(large):
     switch = table.set_index("gene_id").loc["ENSMUSG00000000311"]
     assert switch["test"] == "lrt" and switch["zero_in_one_group"]
     assert switch["padj_status"] == "tested" and switch["padj"] < 0.05 and switch["stat"] > 0
+    assert switch["pvalue"] == pytest.approx(switch["detection_p"]) and switch["lrt_pvalue"] < switch["pvalue"]
+    assert table.loc[table["test"] == "wald", "lrt_pvalue"].isna().all()
     assert pd.isna(switch["log2FoldChange"]) and switch["log2FoldChange_unshrunk"] > 5
     assert switch["n_detected_numerator"] == 8 and switch["n_detected_denominator"] == 0
     assert 1e-4 < switch["detection_p"] < 2e-4
@@ -358,3 +396,71 @@ def test_shuffled_labels_are_refitted_and_compared(by_sex, large):
     assert (summary["max_hits_shuffled"] < summary["hits_real"]).all()
     assert (summary["share_at_least_real"] == 0.25).all()
     assert not (large / "results/main/deseq2/label_shuffle_summary.tsv").exists()
+
+
+def test_a_second_invocation_has_nothing_to_do(large):
+    # A script path passed as a parameter changes at every invocation and
+    # would repeat the step and everything after it.
+    assert "Nothing to be done" in planned(large, ["treated_vs_control", "F_vs_M"])
+
+
+def test_a_changed_axis_table_rebuilds_its_axis_only(small):
+    before = planned(small, ["treated_vs_control"])
+    assert "Nothing to be done" in before
+    table = small / "resources/fixture/every_tenth_mouse.tsv"
+    rows = table.read_text().splitlines()
+    table.write_text("\n".join(rows[:-1]) + "\n")
+    try:
+        after = planned(small, ["treated_vs_control"])
+    finally:
+        table.write_text("\n".join(rows) + "\n")
+    assert job_counts(after) == {"axis_file": 1, "convergence": 1}
+    rebuilt = re.findall(r"rule axis_file:\n(?:.*\n)*?\s+output: (\S+)", after)
+    assert rebuilt == ["resources/annotation/axis.TENTH.tsv,"]
+
+
+@pytest.fixture(scope="module")
+def split(tmp_path_factory):
+    workdir = tmp_path_factory.mktemp("split_runs")
+    run(workdir, ["--design", "~ sex + condition", "--sex-contrast", "--split-runs"], [],
+        ["results/main/deseq2/treated_vs_control.results.tsv", "results/main/deseq2/F_vs_M.results.tsv"])
+    return workdir
+
+
+def test_runs_of_one_sample_give_the_tables_of_the_unsplit_sample(split, large):
+    sheet = pd.read_csv(split / "config/samples.tsv", sep="\t")
+    assert len(sheet) == 21 and sheet["sample"].nunique() == 16
+    assert len(pd.read_csv(large / "config/samples.tsv", sep="\t")) == 16
+
+    merged = pd.read_csv(split / "results/main/counts/gene_counts.tsv", sep="\t")
+    whole = pd.read_csv(large / "results/main/counts/gene_counts.tsv", sep="\t")
+    assert list(merged.columns) == ["gene_id"] + list(sheet["sample"].drop_duplicates())
+    pd.testing.assert_frame_equal(merged, whole, check_exact=False, rtol=1e-9, atol=1e-6)
+
+    merged_tpm = pd.read_csv(split / "results/main/counts/gene_tpm.tsv", sep="\t")
+    whole_tpm = pd.read_csv(large / "results/main/counts/gene_tpm.tsv", sep="\t")
+    pd.testing.assert_frame_equal(merged_tpm, whole_tpm, check_exact=False, rtol=1e-9, atol=2e-3)
+
+    assert samples_in(split, "main") == 16 and modeled_genes(split) == modeled_genes(large)
+    for contrast in ("treated_vs_control", "F_vs_M"):
+        pd.testing.assert_frame_equal(results(split, contrast), results(large, contrast),
+                                      check_exact=False, rtol=1e-6, atol=1e-12)
+
+
+def test_library_metrics_stay_per_run_and_reach_the_screen_per_sample(split, large):
+    sheet = pd.read_csv(split / "config/samples.tsv", sep="\t")
+    metrics = pd.read_csv(split / "results/qc/library_metrics.tsv", sep="\t")
+    assert list(metrics["run"]) == list(sheet["run"])
+    log = (split / "logs/main/deseq2/init.log").read_text()
+    assert "differ between runs of one sample: spots" in log
+
+    screen = pd.read_csv(split / "results/main/deseq2/pc_associations.tsv", sep="\t")
+    assert "spots" not in set(screen["covariate"])
+    assert (screen["n"] == 16).all()
+    whole = pd.read_csv(large / "results/main/deseq2/pc_associations.tsv", sep="\t")
+    keys = ["covariate", "component"]
+    both = screen.merge(whole, on=keys, suffixes=("_split", "_whole"))
+    for covariate, tolerance in (("condition", 1e-9), ("sex", 1e-9), ("duplication_rate", 1e-9), ("read_pairs", 1e-4)):
+        rows = both[both["covariate"] == covariate]
+        assert len(rows) == 5
+        assert (rows["r_squared_split"] - rows["r_squared_whole"]).abs().max() < tolerance

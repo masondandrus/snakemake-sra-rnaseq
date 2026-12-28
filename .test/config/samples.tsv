@@ -1,7 +1,8 @@
-run	sample	condition	library_layout
-SRR1000001	ctrl_1	control	PAIRED
-SRR1000002	ctrl_2	control	PAIRED
-SRR1000003	ctrl_3	control	SINGLE
-SRR1000004	trt_1	treated	PAIRED
-SRR1000005	trt_2	treated	SINGLE
-SRR1000006	trt_3	treated	SINGLE
+run	sample	condition	library_layout	spots
+SRR1000001	ctrl_1	control	PAIRED	21500000
+SRR1000002	ctrl_2	control	PAIRED	19800000
+SRR1000003	ctrl_3	control	SINGLE	24100000
+SRR1000004	trt_1	treated	PAIRED	20700000
+SRR1000005	trt_2	treated	SINGLE	22300000
+SRR1000006	trt_3	treated	SINGLE	11900000
+SRR1000007	trt_3	treated	SINGLE	10400000

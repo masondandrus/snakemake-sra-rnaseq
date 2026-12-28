@@ -1,7 +1,8 @@
 # Configuration for the lint and dry-run checks. The checks run with
 # `--directory .test`, so this file is the only configuration they read.
 # The sample sheet mixes paired-end and single-end runs so the plan holds
-# both rule branches.
+# both rule branches. The sample trt_3 has two runs, and the column `spots`
+# differs between them.
 samples: "config/samples.tsv"
 
 sra:

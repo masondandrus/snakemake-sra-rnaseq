@@ -133,9 +133,10 @@ def main() -> None:
     if df["run"].duplicated().any():
         sys.exit("Duplicate run accessions returned — inspect the query result.")
 
-    # Disambiguate repeated sample names (multi-run samples are common).
-    if df["sample"].duplicated().any():
-        df["sample"] = df["sample"] + "_" + df.groupby("sample").cumcount().add(1).astype(str)
+    # Runs of one sample keep the sample's name. The workflow merges them at
+    # import, and it stops if a design column differs between them. Renaming
+    # them here would turn the runs of one library into separate samples.
+    repeated = sorted(df.loc[df["sample"].duplicated(keep=False), "sample"].unique())
 
     out = pathlib.Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -143,6 +144,12 @@ def main() -> None:
 
     n_unspecified = int((df["condition"] == "unspecified").sum())
     print(f"Wrote {len(df)} runs to {out}")
+    if repeated:
+        print(
+            f"Sample names with several runs: {len(repeated)} (for example {repeated[:3]}). "
+            "The workflow merges the runs of one sample. If these runs are separate "
+            "libraries, give each its own sample name before you run the workflow."
+        )
     print(df["condition"].value_counts().to_string())
     if n_unspecified:
         print(

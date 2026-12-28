@@ -1,0 +1,9 @@
+model	design	genes_tested	genes_padj_below_0.05	base_genes_still_below_0.05	base_genes_with_wald_test	base_genes_same_sign	base_genes_median_abs_log2fc	base_genes_median_log2fc_ratio	base_genes_median_se_ratio	base_genes_p_below_0.05	all_genes_share_p_below_0.05
+group_only	~ group	17283	84	84	84	84	1.299	1	1	84	0.0838
+choroid	~ choroid_plexus + group	19139	1	1	84	83	0.405	0.4	0.732	50	0.039
+striatal	~ striatal_spiny_neuron + group	19139	204	83	84	84	1.346	1.021	1.006	84	0.0938
+kept	~ kept_fraction + group	17654	74	70	84	84	1.308	0.999	1.006	84	0.089
+choroid_striatal	~ choroid_plexus + striatal_spiny_neuron + group	19139	0	0	84	82	0.4	0.37	0.722	47	0.0409
+choroid_kept	~ choroid_plexus + kept_fraction + group	19139	1	1	84	83	0.374	0.375	0.721	49	0.0419
+striatal_kept	~ striatal_spiny_neuron + kept_fraction + group	19139	208	82	84	84	1.334	1.018	1.005	84	0.102
+all_three	~ choroid_plexus + striatal_spiny_neuron + kept_fraction + group	19139	0	0	84	81	0.372	0.342	0.715	45	0.0458

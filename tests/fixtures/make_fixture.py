@@ -15,6 +15,10 @@ The fixture also holds an ortholog table to human for genes 0-999 (genes 0-9
 have two orthologs each, genes 1000 onward have none), a human gene list
 KNOWN that names the orthologs of genes 240-269, and a mouse gene list TENTH
 that names every tenth gene.
+
+With --split-runs every third sample has two runs. The reads of the two runs
+add up to the reads of the sample in the fixture without the option, and the
+sample sheet gains the column `spots`, which differs between the two runs.
 """
 
 import argparse
@@ -67,16 +71,28 @@ def simulate(n_per_group: int, seed: int):
 def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict):
     counts, treated, sex = simulate(n_per_group, seed)
     n = counts.shape[1]
-    runs = [f"SRR90000{i:02d}" for i in range(n)]
+    split = set(range(1, n, 3)) if extra_config.get("split_runs") else set()
+    split_rng = np.random.default_rng(seed + 1000)
+    libraries = []
+    for i in range(n):
+        if i in split:
+            first = split_rng.binomial(counts[:, i], 0.6)
+            libraries += [(f"SRR90000{i:02d}", i, first), (f"SRR90001{i:02d}", i, counts[:, i] - first)]
+        else:
+            libraries.append((f"SRR90000{i:02d}", i, counts[:, i]))
+    runs = [run for run, _, _ in libraries]
+    of = [i for _, i, _ in libraries]
     samples = pd.DataFrame(
         {
             "run": runs,
-            "sample": [f"{'trt' if t else 'ctl'}_{i:02d}" for i, t in enumerate(treated)],
-            "condition": ["treated" if t else "control" for t in treated],
-            "sex": ["F" if s else "M" for s in sex],
+            "sample": [f"{'trt' if treated[i] else 'ctl'}_{i:02d}" for i in of],
+            "condition": ["treated" if treated[i] else "control" for i in of],
+            "sex": ["F" if sex[i] else "M" for i in of],
             "library_layout": "SINGLE",
         }
     )
+    if split:
+        samples["spots"] = [int(int(reads.sum() / 0.8) / 0.9) for _, _, reads in libraries]
     (workdir / "config").mkdir(parents=True, exist_ok=True)
     samples.to_csv(workdir / "config" / "samples.tsv", sep="\t", index=False)
 
@@ -96,8 +112,8 @@ def write(workdir: pathlib.Path, n_per_group: int, seed: int, extra_config: dict
     fastp_dir = workdir / "results" / "qc" / "fastp"
     fastp_dir.mkdir(parents=True, exist_ok=True)
     eff = 1300.0
-    for j, run in enumerate(runs):
-        reads = counts[:, j].astype(float)
+    for run, j, reads in libraries:
+        reads = reads.astype(float)
         rate = reads / eff
         tpm = rate / rate.sum() * 1e6
         out = workdir / "results" / "salmon" / run
@@ -206,8 +222,10 @@ if __name__ == "__main__":
                     help="add a second contrast, F against M")
     ap.add_argument("--analyses-by-sex", action="store_true",
                     help="declare one analysis per sex and one descriptive analysis of all samples")
+    ap.add_argument("--split-runs", action="store_true",
+                    help="split every third sample over two runs")
     args = ap.parse_args()
     write(pathlib.Path(args.out), args.n_per_group, args.seed,
           {"design": args.design, "sex_contrast": args.sex_contrast,
-           "analyses_by_sex": args.analyses_by_sex})
+           "analyses_by_sex": args.analyses_by_sex, "split_runs": args.split_runs})
     print(f"fixture written to {args.out}")

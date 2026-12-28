@@ -1,6 +1,7 @@
 # Ranked gene list for enrichment, keyed on gene symbol and ordered by the
-# Wald statistic. Returns the ranking and a count of every gene left out,
-# by reason.
+# `stat` column: the Wald statistic, or for a gene at zero in one group the
+# normal quantile of its p-value. Returns the ranking and a count of every
+# gene left out, by reason.
 #
 # A gene that DESeq2 flagged as a count outlier keeps a statistic in the
 # results table but has no p-value, because the statistic rests on one

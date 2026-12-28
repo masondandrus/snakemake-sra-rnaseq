@@ -132,13 +132,15 @@ rule tx2gene:
 
 
 rule tximport:
-    """Gene-level counts for the libraries of one analysis."""
+    """Gene-level counts for the samples of one analysis. The rule imports
+    every run and merges the runs of one sample into one column."""
     input:
         quants=lambda w: expand(
             "results/salmon/{run}/quant.sf", run=ANALYSES[w.analysis]["runs"]
         ),
         tx2gene="resources/reference/tx2gene.tsv",
         samples=config["samples"],
+        helpers=script_lib("collapse_runs.R"),
     output:
         counts="results/{analysis}/counts/gene_counts.tsv",
         tpm="results/{analysis}/counts/gene_tpm.tsv",
@@ -162,15 +164,15 @@ rule marker_scores:
     input:
         tpm="results/{analysis}/counts/gene_tpm.tsv",
         tx2gene="resources/reference/tx2gene.tsv",
+        script=workflow.source_path("../scripts/marker_scores.py"),
     output:
         "results/{analysis}/counts/marker_scores.tsv",
     log:
         "logs/{analysis}/marker_scores.log",
     params:
-        script=workflow.source_path("../scripts/marker_scores.py"),
         panels=lambda w: json.dumps(config.get("marker_panels") or {}),
     conda:
         "../envs/annotate.yaml"
     shell:
-        "python {params.script:q} --tpm {input.tpm} --tx2gene {input.tx2gene} "
+        "python {input.script:q} --tpm {input.tpm} --tx2gene {input.tx2gene} "
         "--panels {params.panels:q} --out {output} > {log} 2>&1"

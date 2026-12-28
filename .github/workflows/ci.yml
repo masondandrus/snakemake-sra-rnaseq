@@ -36,6 +36,9 @@ jobs:
       - name: Configuration and sample-sheet validation (dry runs)
         run: python -m pytest tests/integration/test_validation.py -q
 
+      - name: Plan of the read-level test (dry run)
+        run: python -m pytest tests/integration/test_reads.py -q -k plan_starts
+
       - name: Lint
         run: snakemake --lint --directory .test
 
@@ -77,14 +80,43 @@ jobs:
       - name: R unit tests
         run: Rscript tests/unit/run_r_tests.R .
 
-      - name: Cache the workflow's conda environments
-        uses: actions/cache@v4
+      - name: Restore the workflow's conda environments
+        id: envs
+        uses: actions/cache/restore@v4
         with:
           path: .ci-conda
-          key: workflow-envs-${{ runner.os }}-${{ hashFiles('workflow/envs/deseq2.yaml', 'workflow/envs/annotate.yaml', 'workflow/envs/*.pin.txt') }}
+          key: workflow-envs-${{ runner.os }}-${{ hashFiles('workflow/envs/annotate.yaml', 'workflow/envs/base.yaml', 'workflow/envs/deseq2.yaml', 'workflow/envs/fastp.yaml', 'workflow/envs/qc.yaml', 'workflow/envs/report.yaml', 'workflow/envs/salmon.yaml', 'workflow/envs/*.pin.txt') }}
 
-      - name: Workflow tests on synthetic data, in the workflow's environments
+      - name: Workflow tests on synthetic salmon output, in the workflow's environments
         env:
           PIPELINE_TEST_USE_CONDA: "1"
           PIPELINE_TEST_CONDA_PREFIX: ${{ github.workspace }}/.ci-conda
-        run: python -m pytest tests/integration -q -rs
+        run: python -m pytest tests/integration -q -rs --ignore=tests/integration/test_reads.py
+
+      - name: Read-level test from reads to the report, in the workflow's environments
+        if: ${{ !cancelled() }}
+        env:
+          PIPELINE_TEST_USE_CONDA: "1"
+          PIPELINE_TEST_CONDA_PREFIX: ${{ github.workspace }}/.ci-conda
+          PIPELINE_TEST_READS_DIR: ${{ runner.temp }}/reads-test
+        run: python -m pytest tests/integration/test_reads.py -q -rs
+
+      - name: Keep the working directory of a failed read-level test
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: reads-test
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/reads-test/config
+            ${{ runner.temp }}/reads-test/logs
+            ${{ runner.temp }}/reads-test/results/qc
+            ${{ runner.temp }}/reads-test/results/salmon
+            ${{ runner.temp }}/reads-test/results/main
+
+      - name: Save the workflow's conda environments
+        if: ${{ !cancelled() && steps.envs.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-conda
+          key: ${{ steps.envs.outputs.cache-primary-key }}

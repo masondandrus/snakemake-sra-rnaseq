@@ -19,7 +19,8 @@ validate(config, "../schemas/config.schema.yaml", set_default=False)
 # Sample sheet
 #
 # samples.tsv is one row per SRA run. workflow/scripts/geo_sample_sheet.py
-# builds it from a GEO series matrix and an SRA run table.
+# builds it from a GEO series matrix and an SRA run table. Several runs may
+# name one sample; tximport.R merges them.
 # ---------------------------------------------------------------------------
 samples = pd.read_csv(config["samples"], sep="\t", dtype=str)
 _missing = [c for c in ("run", "sample", "library_layout") if c not in samples.columns]
@@ -194,6 +195,27 @@ def reference_axis():
         return ANNOT["overlap_reference"]
     deseq2_axes = axes_of_type("deseq2")
     return deseq2_axes[0] if deseq2_axes else None
+
+
+def script_lib(*names):
+    """Helper files that a script sources. A rule declares them as inputs, so
+    that a change to a helper reruns the rule. Snakemake follows the script
+    that a rule names and nothing that the script loads."""
+    return [workflow.source_path(f"../scripts/lib/{name}") for name in names]
+
+
+for _axis in AXES:
+    if _axis["type"] == "eqtl" and _axis.get("statistic") == "pvalue" and "pvalue" not in _axis:
+        raise ValueError(
+            f"The eqtl axis '{_axis['name']}' sets statistic: pvalue, so it needs a pvalue threshold."
+        )
+
+
+def local_eqtl_table(wildcards):
+    """The table of an eqtl axis with source: file, declared as an input so
+    that a new table reruns the axis."""
+    axis = AXIS_BY_NAME[wildcards.axis]
+    return [axis["url"]] if axis.get("source") == "file" and axis.get("url") else []
 
 
 def cli_opt(flag, value):

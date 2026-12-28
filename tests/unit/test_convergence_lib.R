@@ -48,3 +48,21 @@ test_that("an overlap at the chance rate is not significant, and empty margins g
   none <- overlap_test(rep("negative", 5), c("positive", rep("negative", 4)))
   expect_true(is.na(none$p_greater))
 })
+
+test_that("a gene with several identifiers on an axis keeps every match and a defined first one", {
+  bridge <- data.frame(gene_id = c("m1", "m1", "m2", "m3", "m4"),
+                       key = c("hB", "hA", "hC", "hD", ""), stringsAsFactors = FALSE)
+  # The axis table is sorted by strength: hA is the strongest row.
+  tab <- data.frame(key = c("hA", "hC", "hB", "hZ", "hA"), AX_pvalue = c(1e-9, 1e-6, 1e-3, 0.01, 0.5),
+                    AX_trait = c("t1", "t2", "t3", "t4", "t5"), stringsAsFactors = FALSE)
+  m <- axis_matches(bridge, tab, c("AX_pvalue", "AX_trait"))
+  expect_equal(m$gene_id, c("m1", "m1", "m2"))
+  expect_equal(m$key, c("hA", "hB", "hC"))
+  expect_equal(m$match_rank, c(1, 2, 1))
+  expect_equal(m$AX_pvalue, c(1e-9, 1e-3, 1e-6))
+  # The order of the bridge does not decide which row comes first.
+  expect_equal(axis_matches(bridge[5:1, ], tab, c("AX_pvalue", "AX_trait")), m)
+  bare <- axis_matches(bridge, tab["key"])
+  expect_equal(names(bare), c("gene_id", "key", "match_rank"))
+  expect_equal(nrow(axis_matches(bridge, tab[0, ], c("AX_pvalue", "AX_trait"))), 0)
+})

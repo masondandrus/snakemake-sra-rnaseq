@@ -64,7 +64,8 @@ if (type == "deseq2") {
     cat("axis unavailable:", wp$reason, "\n")
   } else {
     modules <- as.data.frame(read_tsv(snakemake@input[["src"]], show_col_types = FALSE))
-    eig <- as.data.frame(read_tsv(snakemake@input[["eigengenes"]], show_col_types = FALSE))
+    eig <- as.data.frame(read_tsv(snakemake@input[["eigengenes"]], show_col_types = FALSE,
+                                  col_types = cols(sample = col_character())))
     rownames(eig) <- eig$sample
     eig$sample <- NULL
     coldata <- as.data.frame(colData(readRDS(snakemake@input[["dds"]])))

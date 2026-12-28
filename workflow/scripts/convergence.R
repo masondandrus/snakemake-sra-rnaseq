@@ -76,17 +76,18 @@ evaluate_axis <- function(i) {
   key <- p$key %||% "gene_id"
   entry <- list(name = name, type = p$type, species = p$species, key = key)
   none <- tibble(gene_id = universe$gene_id, state = NA_character_, via_ortholog = FALSE)
+  no_matches <- tibble(gene_id = character(), key = character(), match_rank = numeric())
 
   if (isTRUE(p$skipped)) {
     entry$status <- "skipped"
     entry$reason <- p$skip_reason %||% "skipped"
-    return(list(entry = entry, genes = mutate(none, state = "axis_skipped"), meta = NULL))
+    return(list(entry = entry, genes = mutate(none, state = "axis_skipped"), meta = NULL, matches = no_matches))
   }
   b <- bridge_for(p$species)
   if (is.null(b$bridge)) {
     entry$status <- "not_evaluable"
     entry$reason <- b$reason
-    return(list(entry = entry, genes = mutate(none, state = "not_evaluable"), meta = NULL))
+    return(list(entry = entry, genes = mutate(none, state = "not_evaluable"), meta = NULL, matches = no_matches))
   }
 
   tab <- read_tsv(axis_files[i], show_col_types = FALSE)
@@ -111,11 +112,12 @@ evaluate_axis <- function(i) {
     left_join(via, by = "gene_id") %>%
     mutate(via_ortholog = coalesce(via_ortholog, FALSE) & state != "not_evaluable")
 
+  # A gene can reach the axis through several identifiers. The table keeps
+  # the columns of the first match and counts the matches; every match goes
+  # to the matches table.
   meta_cols <- setdiff(names(tab), c("gene_id", "gene_symbol", "key"))
-  meta <- bridge %>% select(gene_id, key) %>%
-    inner_join(tab %>% select(key, all_of(meta_cols)) %>% distinct(key, .keep_all = TRUE),
-               by = "key") %>%
-    distinct(gene_id, .keep_all = TRUE) %>% select(-key)
+  matches <- as_tibble(axis_matches(as.data.frame(bridge), as.data.frame(tab), meta_cols))
+  meta <- matches %>% filter(match_rank == 1) %>% select(gene_id, all_of(meta_cols))
 
   entry$status <- "ok"
   entry$n_in_resource <- p$n_genes %||% nrow(tab)
@@ -123,7 +125,8 @@ evaluate_axis <- function(i) {
   entry$n_evaluable <- sum(state != "not_evaluable")
   entry$n_positive <- sum(state == "positive")
   entry$n_one_to_many <- sum(via$n_identifiers > 1)
-  list(entry = entry, genes = genes, meta = meta)
+  entry$n_genes_several_matches <- sum(matches$match_rank == 2)
+  list(entry = entry, genes = genes, meta = meta, matches = matches)
 }
 
 evaluated <- lapply(seq_along(axis_files), evaluate_axis)
@@ -136,6 +139,8 @@ for (nm in axis_names) {
   conv[[nm]] <- g$state[match(conv$gene_id, g$gene_id)] == "positive"
   conv[[paste0(nm, "_state")]] <- g$state[match(conv$gene_id, g$gene_id)]
   conv[[paste0(nm, "_via_ortholog")]] <- g$via_ortholog[match(conv$gene_id, g$gene_id)]
+  per_gene <- count(evaluated[[nm]]$matches, gene_id, name = "n")
+  conv[[paste0(nm, "_n_matches")]] <- coalesce(per_gene$n[match(conv$gene_id, per_gene$gene_id)], 0L)
   if (!is.null(evaluated[[nm]]$meta) && ncol(evaluated[[nm]]$meta) > 1) {
     conv <- left_join(conv, evaluated[[nm]]$meta, by = "gene_id")
   }
@@ -176,6 +181,19 @@ out <- conv
 for (ax in intersect(required, axis_names)) out <- out[out[[ax]], , drop = FALSE]
 out <- out %>% filter(n_evidence > 0) %>% arrange(desc(n_evidence), gene_symbol)
 write_tsv(out, snakemake@output[["tsv"]])
+
+# Every match of every reported gene: one row per gene, axis and identifier.
+all_matches <- map_dfr(axis_names, function(nm) {
+  m <- evaluated[[nm]]$matches
+  if (is.null(m) || nrow(m) == 0) return(NULL)
+  mutate(m, axis = nm, .after = gene_id)
+})
+if (nrow(all_matches) == 0) {
+  all_matches <- tibble(gene_id = character(), axis = character(), key = character(), match_rank = numeric())
+}
+all_matches <- all_matches %>% filter(gene_id %in% out$gene_id) %>% arrange(gene_id, axis, match_rank)
+write_tsv(all_matches, snakemake@output[["matches"]])
+cat("genes with several matches on one axis:", n_distinct(all_matches$gene_id[all_matches$match_rank > 1]), "\n")
 
 cat("\ngenes with any evidence:", nrow(out), "\n")
 if (nrow(out) > 0) print(count(out, evidence, sort = TRUE), n = 30)
