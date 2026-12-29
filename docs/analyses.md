@@ -203,9 +203,8 @@ What the sample sheet may and may not hold:
   as one sample.
 
 `geo_sample_sheet.py` gives the runs of one Gene Expression Omnibus sample the
-same sample name. `fetch_sra_metadata.py` (experimental) appends `_1`, `_2`
-and so on to a repeated sample name, so each run becomes its own sample; edit
-the names in its sheet to merge the runs.
+same sample name, and `fetch_sra_metadata.py` (experimental) keeps a repeated
+sample name as well.
 
 ## Component screen
 
