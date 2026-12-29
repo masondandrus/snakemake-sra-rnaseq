@@ -7,7 +7,7 @@ shuffle1	H24_vs_S24	19139	0	0	0.0565
 shuffle2	H24_vs_S24	19139	0	0	0.0349	
 shuffle3	H24_vs_S24	8007	28	0	0.1028	
 shuffle4	H24_vs_S24	19139	0	0	0.033	
-shuffle5	H24_vs_S24	19139	5	0	0.0586	
+shuffle5	H24_vs_S24	19139	4	0	0.0586	
 shuffle6	H24_vs_S24	19139	1	0	0.0421	
 shuffle7	H24_vs_S24	19139	1	0	0.0717	
 shuffle8	H24_vs_S24	19139	0	0	0.0617	
@@ -200,7 +200,7 @@ shuffle94	SH_vs_SS	18771	4	0	0.0738
 shuffle95	SH_vs_SS	2395	14	0	0.1061	
 shuffle96	SH_vs_SS	18771	0	0	0.0389	
 shuffle97	SH_vs_SS	18771	0	0	0.0523	
-shuffle98	SH_vs_SS	18771	5	0	0.0534	
+shuffle98	SH_vs_SS	18771	1	0	0.0534	
 shuffle99	SH_vs_SS	18771	0	0	0.0441	
 shuffle100	SH_vs_SS	17315	20	0	0.0849	
 shuffle1	HS_vs_SS	18661	0	0	0.0547	
@@ -237,7 +237,7 @@ shuffle31	HS_vs_SS	18661	0	0	0.0662
 shuffle32	HS_vs_SS	18661	0	0	0.0491	
 shuffle33	HS_vs_SS	18661	0	0	0.0357	
 shuffle34	HS_vs_SS	18661	0	0	0.0371	
-shuffle35	HS_vs_SS	18660	3	1	0.0643	
+shuffle35	HS_vs_SS	18661	3	1	0.0643	
 shuffle36	HS_vs_SS	18661	0	0	0.0352	
 shuffle37	HS_vs_SS	18661	2	0	0.0475	
 shuffle38	HS_vs_SS	18661	1	0	0.0611	
