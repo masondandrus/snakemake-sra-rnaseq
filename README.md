@@ -100,6 +100,8 @@ share). [docs/analyses.md](docs/analyses.md) has the details.
 
 **prefetch before fasterq-dump.** Streaming `fasterq-dump` directly against NCBI is the usual cause of silently truncated FASTQ files on large studies. `prefetch` is resumable, and the rule carries `retries: 3`.
 
+**Reference downloads resume.** The two GENCODE files come over one long `curl` transfer each. When a transfer breaks off or stalls, the rule continues from the bytes that arrived, up to 20 times, and tests the finished file with `gzip -t`. A test runs the rule against a local server that cuts every transfer.
+
 **Layout-aware rule pairs rather than a checkpoint.** Paired- and single-end runs are handled by separate rules with distinct output patterns, so the DAG resolves statically from the sample sheet. Mixed-layout studies work without special handling.
 
 **Intermediate FASTQs are `temp()`.** Raw and trimmed reads are deleted once consumed. A 40-sample study stays in the tens of GB rather than hundreds.
@@ -155,18 +157,21 @@ Limits of the case study: two of six regions; the adjustment terms were chosen a
 
 ## Small study, end to end (GSE42805)
 
-The workflow was first run from raw SRA downloads on GSE42805 ([Feng et al. 2014](https://pubmed.ncbi.nlm.nih.gov/24758366/); chronic cocaine vs. saline, mouse nucleus accumbens, 3 vs. 3, single-end) on a laptop in July 2026 and on a clean desktop install in November 2026 (Snakemake 9.27.1, WSL2 Ubuntu).
+The workflow was first run from raw SRA downloads on GSE42805 ([Feng et al. 2014](https://pubmed.ncbi.nlm.nih.gov/24758366/); chronic cocaine vs. saline, mouse nucleus accumbens, 3 vs. 3, single-end) on a laptop in July 2026, on a clean desktop install in November 2026, and on the same desktop with the code of version 1.1.0 in December 2026 (Snakemake 9.27.1, WSL2 Ubuntu).
 
-| | Clean desktop, November 2026 |
-|---|---|
-| Salmon mapping rate | 81.4% to 85.4% |
-| Genes in the model | 24,295, all kept in the results table |
-| Genes at adjusted p < 0.05 | 26 (27 on the laptop in July) |
-| Gene sets at adjusted p < 0.05 | 64 (7 Hallmark, 57 GO biological process), ranking by Wald statistic |
-| Differentially expressed genes with a human eQTL | 8 of the 18 evaluable genes; 8.2 expected by chance (odds ratio 0.96, p = 0.62) |
+| | November 2026 | December 2026, version 1.1.0 |
+|---|---|---|
+| Salmon mapping rate | 81.4% to 85.4% | 81.4% to 85.4% |
+| Genes in the model | 24,295 | 24,295 |
+| Genes at adjusted p < 0.05 | 26 | 23, of which 22 are among the 26 |
+| Gene sets at adjusted p < 0.05 | 64 (7 Hallmark, 57 GO biological process) | 69 (1 Hallmark, 68 GO biological process), of which 57 are among the 64 |
+| Differentially expressed genes with a human eQTL | 8 of the 18 evaluable genes | 8 of the 18 evaluable genes; 8.2 expected by chance (odds ratio 0.96, p = 0.62) |
 
-- **It is a test that the workflow runs end to end and reproduces.** The contrast is weak: the samples do not separate by condition, and 26 genes pass the threshold. Run-to-run p-values differ by at most 1.9e-6.
-- **The enrichment count depends on the ranking.** An earlier ranking, the sign of the fold change times -log10(p), gave 14 sets. The Wald statistic gives 64, led by energy metabolism terms. Neither list is interpreted at this sample size.
+The laptop run gave 27 genes at adjusted p < 0.05.
+
+- **It is a test that the workflow runs end to end.** The contrast is weak: the samples do not separate by condition, and few genes pass the threshold.
+- **Two runs on the same reads do not give the same gene list.** The two runs trimmed the reads identically and mapped the same number of fragments in every library, and salmon still divided the fragments differently among similar transcripts. That moved one gene (`Acaa2`) out of the list, one (`Xpa`) into it, and one (`Gm21992`) from an adjusted p-value of 0.045 to 0.055. A rule added after the November run removed two more, which have zero counts in every saline library. [docs/studies/GSE42805.md](docs/studies/GSE42805.md) has the comparison.
+- **The enrichment count depends on the ranking and on the run.** An earlier ranking, the sign of the fold change times -log10(p), gave 14 sets. The Wald statistic gave 64 and 69 in the two runs, led by energy metabolism terms. Neither list is interpreted at this sample size.
 - **The convergence table is uninformative here,** and the overlap test says so: 8 shared genes against 8.2 expected.
 - **The co-expression step did not run on six samples.** It ran for the first time on GSE228031 (50 and 51 samples, 11 and 13 modules).
 
@@ -178,7 +183,7 @@ The three parts below run and have unit tests. None has been checked on real dat
 
 | Part | What is missing |
 |---|---|
-| Multi-evidence convergence | The eQTL and GWAS axes have no background gene set, so the overlap test treats every gene as equally likely to be on them. Both read live services. The one real run (GSE42805) gave 8 shared genes against 8.2 expected. |
+| Multi-evidence convergence | The eQTL and GWAS axes have no background gene set, so the overlap test treats every gene as equally likely to be on them. Both read live services. The two real runs (GSE42805) each gave 8 shared genes against 8.2 expected. |
 | Sample sheet from BigQuery | Needs a Google Cloud project. Not run since the first version of the workflow. |
 | Label curation with a language model | Tested with a stand-in for the model. Never used on a real study. |
 
@@ -287,7 +292,8 @@ Cost is a few cents per study at current API rates.
 - The workflow tests run 25 of the 31 rules. One set of tests starts at synthetic salmon output and ends at the convergence table. The read-level test starts at simulated reads and runs trimming, FastQC, MultiQC, the decoy-aware salmon index, quantification, `apeglm` shrinkage, enrichment from a gene-set file and the report. No test runs `prefetch`, `fasterq-dump`, the ortholog lookup, the eQTL axis or the GWAS axis, and no test calls `msigdbr`; a dry run checks the wiring of those rules.
 - The read-level test uses a reference of 100 genes with random sequences and libraries of 2,200 to 3,700 fragments. It does not test multi-mapping between related genes, adapter removal, a full-size index or the memory that one needs. salmon settles a library type after 50,000 mappings, so libraries of this size do not test the detection behind `--libType A`.
 - The workflow merges several runs of one sample at import. The test of that step uses synthetic runs in which every transcript has the same effective length. No real study with several runs per sample has run through the workflow.
-- Neither study has a complete run at the current version. GSE42805 ran end to end in November 2026 on an earlier version. For GSE228031 the tables, shuffles and reports come from version 1.1.0 (2026-12-08), on the quantification of 2026-11-30.
+- GSE42805 ran from the archive to the report on 2026-12-28 with the code of version 1.1.0 (commit `864e0c9`). Both GENCODE transfers of that run broke off and were completed outside the workflow; the download rules resume a broken transfer since then. For GSE228031 every step after quantification ran again on the same day at the same commit, on the quantification of 2026-11-30. Its reads were not quantified a second time.
+- salmon's estimates differ slightly between two runs on the same reads, and a gene whose reads fit several transcripts can change enough to enter or leave a gene list. The workflow does not measure this uncertainty. It was observed on GSE42805 and has not been measured on GSE228031. [docs/analyses.md](docs/analyses.md#differences-between-two-runs) says what to do about it.
 - The detection threshold, the marker panels and the adjusted designs were chosen on GSE228031. No held-out dataset has tested them.
 - Interaction contrasts, matched-null tests for the convergence table, and a DESeq2 against edgeR comparison are not implemented.
 - DESeq2 does not replace outlier counts when a design holds a continuous covariate. The results table flags a gene whose Cook's distance exceeds DESeq2's threshold in one sample (`cooks_outlier`); the workflow does not remove it.

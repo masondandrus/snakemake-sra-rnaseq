@@ -11,6 +11,31 @@ usual cause of silent truncation on large studies.
 """
 
 
+# One download of a reference file. A transfer that breaks off or stalls resumes
+# where it stopped, because Snakemake deletes the output of a failed job and its
+# own retries start from zero. The codes are curl's for a failed connection (7),
+# a partial file (18), a timeout (28), a failed handshake (35), an empty reply
+# (52), send and receive errors (55, 56) and a broken HTTP/2 stream (92). A
+# server that cannot resume (33) gets a new start. Any other error ends the job.
+FETCH = r"""
+    : > {log}
+    for try in $(seq 1 20); do
+        status=0
+        curl -fsSL --connect-timeout 30 --speed-limit 1000 --speed-time 60 \
+            -C - {params.url:q} -o {output} 2>> {log} || status=$?
+        case "$status" in
+            0) gzip -t {output} 2>> {log}; exit ;;
+            33) rm -f {output} ;;
+            7|18|28|35|52|55|56|92) ;;
+            *) exit "$status" ;;
+        esac
+        echo "attempt $try ended with curl status $status" >> {log}
+        sleep $((try < 10 ? try : 10))
+    done
+    exit "$status"
+    """
+
+
 rule prefetch:
     output:
         temp(directory("resources/sra/{run}")),
@@ -114,7 +139,7 @@ rule get_transcriptome:
         "../envs/base.yaml"
     retries: 3
     shell:
-        "curl -fsSL {params.url} -o {output} 2> {log}"
+        FETCH
 
 
 rule get_genome:
@@ -129,4 +154,4 @@ rule get_genome:
         "../envs/base.yaml"
     retries: 3
     shell:
-        "curl -fsSL {params.url} -o {output} 2> {log}"
+        FETCH

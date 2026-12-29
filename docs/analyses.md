@@ -109,6 +109,34 @@ intron and reads from another species therefore look alike in this table.
 
 A design may name a numeric metric as a covariate.
 
+## Differences between two runs
+
+Two runs of salmon on the same reads, with the same version, index and
+options, give slightly different estimates. salmon reads fragments in the
+background, so their order changes from run to run, and with it the starting
+point of the estimation. Its author describes this as intended and advises
+measuring the uncertainty instead of hiding it
+([salmon issue 613](https://github.com/COMBINE-lab/salmon/issues/613)). One
+thread does not remove the effect: two runs with one thread on a library of the
+read-level test (salmon 1.10.2) differed in 34 of 116 expressed transcripts, by less than half
+a read each.
+
+Most genes barely move. A gene whose reads fit several transcripts equally well
+can move a lot. In two runs of GSE42805, 79 of 24,285 tested genes changed by
+more than 10% in at least one library, and two genes crossed the threshold of
+the gene list for that reason ([studies/GSE42805.md](studies/GSE42805.md)).
+
+- Keep `results/salmon/`. Every step after it gave identical gene lists when
+  it ran twice on the same quantification (GSE228031, 2026-12-08 and
+  2026-12-28).
+- Compare two runs with a tolerance, and do not expect equal p-values.
+- Before you follow up a single gene, quantify the reads a second time in a
+  new folder and check that the gene stays.
+
+salmon can measure this uncertainty with `--numGibbsSamples`. The workflow does
+not use such samples: `tximport` drops them, and DESeq2 tests the point
+estimates.
+
 ## Samples with several runs
 
 A sequencing center often splits one library over several lanes, and the
@@ -175,9 +203,8 @@ What the sample sheet may and may not hold:
   as one sample.
 
 `geo_sample_sheet.py` gives the runs of one Gene Expression Omnibus sample the
-same sample name. `fetch_sra_metadata.py` (experimental) appends `_1`, `_2`
-and so on to a repeated sample name, so each run becomes its own sample; edit
-the names in its sheet to merge the runs.
+same sample name, and `fetch_sra_metadata.py` (experimental) keeps a repeated
+sample name as well.
 
 ## Component screen
 
