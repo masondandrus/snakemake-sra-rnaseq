@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 
+import golden_tables
 import pandas as pd
 import pytest
 
@@ -464,3 +465,15 @@ def test_library_metrics_stay_per_run_and_reach_the_screen_per_sample(split, lar
         rows = both[both["covariate"] == covariate]
         assert len(rows) == 5
         assert (rows["r_squared_split"] - rows["r_squared_whole"]).abs().max() < tolerance
+
+
+GOLDEN_TABLES = [("large", "main", "treated_vs_control"), ("large", "main", "F_vs_M"),
+                 ("small", "main", "treated_vs_control"), ("by_sex", "females", "treated_vs_control"),
+                 ("by_sex", "males", "treated_vs_control"), ("by_sex", "with_score", "treated_vs_control")]
+
+
+@pytest.mark.parametrize("fixture, analysis, contrast", GOLDEN_TABLES)
+def test_the_results_tables_equal_the_golden_tables(request, fixture, analysis, contrast):
+    workdir = request.getfixturevalue(fixture)
+    golden_tables.check(workdir / f"results/{analysis}/deseq2/{contrast}.results.tsv",
+                        f"salmon_fixture/{fixture}.{analysis}.{contrast}")
